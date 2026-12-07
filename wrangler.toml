@@ -1,0 +1,45 @@
+# catinfo lite —— Cloudflare Workers 部署配置
+# 参考 DEPLOY.md「Cloudflare Workers」一节。
+
+name = "catinfo-lite"
+main = "server/src/worker.ts"
+compatibility_date = "2026-12-01"
+# app.ts 在服务器分支里动态 import node:path / node:fs；启用 nodejs_compat 让 Workers 构建期可解析。
+compatibility_flags = ["nodejs_compat"]
+
+# ---------------------------------------------------------------------------
+# 静态资源：由 Vite 构建产物提供（部署前先 `npm run build`，产物在 web/dist）
+# 绑定名 ASSETS（worker.ts 里 env.ASSETS.fetch 使用）
+# not_found_handling = single-page-application => 未命中静态文件回退 index.html
+# ---------------------------------------------------------------------------
+[assets]
+directory = "web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+# ---------------------------------------------------------------------------
+# D1 数据库绑定
+# 1) 先创建：wrangler d1 create catinfo-lite
+# 2) 把返回的 database_id 回填到下面（占位符，切勿编造一个像真的 id）
+# 3) 建表：wrangler d1 execute catinfo-lite --file=server/d1/schema.sql
+# ---------------------------------------------------------------------------
+[[d1_databases]]
+binding = "CATINFO_D1"
+database_name = "catinfo-lite"
+database_id = "<请用 `wrangler d1 create catinfo-lite` 生成后回填>"
+
+# ---------------------------------------------------------------------------
+# 运行时变量
+# ---------------------------------------------------------------------------
+[vars]
+# Workers Free 每次调用 CPU 上限 10ms，bcryptjs 约 60–100ms 会持续触发 Error 1102，
+# 因此 serverless 必须使用 PBKDF2-SHA256（见 REQUIREMENTS §5 E1）。
+AUTH_ALGO = "pbkdf2-sha256"
+# 导出暗号：部署时改成足够长的随机串，等同导出密钥，必须保密。
+# 访问 /<该值> 触发 ZIP 导出（含全部数据与照片，含未公开联系方式）。
+EXPORT_UUID = "REPLACE_WITH_RANDOM_SECRET"
+
+# ---------------------------------------------------------------------------
+# 建表命令备注：
+#   wrangler d1 execute catinfo-lite --file=server/d1/schema.sql
+# ---------------------------------------------------------------------------

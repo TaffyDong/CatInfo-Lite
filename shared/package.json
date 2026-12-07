@@ -1,0 +1,25 @@
+{
+  "name": "@catinfo/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "catinfo lite 共享类型与业务规则纯函数（前后端共用）",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "coverage": "vitest run --coverage"
+  }
+}

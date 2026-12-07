@@ -1,0 +1,26 @@
+{
+  "name": "catinfo-lite",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "catinfo lite —— 给每一只小猫（及小狗）一个身份证",
+  "workspaces": [
+    "shared",
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "test": "npm run test --workspaces --if-present",
+    "coverage": "npm run coverage -w @catinfo/shared",
+    "typecheck": "npm run build -w @catinfo/shared && npm run typecheck --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present",
+    "start": "node --import ./server/register.mjs server/dist/node.js",
+    "icons": "npm run icons -w @catinfo/web",
+    "smoke": "node scripts/smoke-test.mjs"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "^2.1.4",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.4"
+  }
+}

@@ -1,0 +1,26 @@
+# =============================================================================
+# catinfo lite 环境变量示例
+# 复制为 .dev.vars（wrangler 本地）或 .env（Node 服务器）后按需修改。
+# ⚠️ 以下均为示例占位，绝不要把任何真实密钥/口令提交进仓库。
+# =============================================================================
+
+# 密码哈希算法：bcrypt | pbkdf2-sha256
+#   - 本地 Node 服务器：用 bcrypt（无 CPU 限制）
+#   - Cloudflare Workers Free：必须 pbkdf2-sha256（10ms CPU 上限，bcryptjs 会触发 Error 1102）
+AUTH_ALGO=pbkdf2-sha256
+
+# 导出暗号：访问 /<该值> 触发导出；等同密钥，必须保密。
+# serverless 模式下用于匹配路径并返回 ZIP。
+EXPORT_UUID=change-me-to-a-long-random-string
+
+# Node 服务器模式：数据目录（JSON + 照片 + 导出暗号文件/目录都在这里）
+CATINFO_DATA_DIR=./data
+
+# Node 服务器监听端口（默认 8791；不要用 8787，已被 ACP 桥接占用）
+PORT=8791
+
+# 可选：前端构建产物目录（默认 <repo>/web/dist）
+# WEB_DIST_DIR=./web/dist
+
+# D1 绑定名（仅 Workers 运行时由 wrangler.toml 提供；Node 模式不使用）
+# binding: CATINFO_D1

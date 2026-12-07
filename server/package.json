@@ -1,0 +1,29 @@
+{
+  "name": "@catinfo/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "catinfo lite 后端（Hono + TypeScript，Workers / Node 双端）",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@catinfo/shared": "*",
+    "@hono/node-server": "^2.1.11",
+    "bcryptjs": "^3.0.3",
+    "fflate": "^0.8.3",
+    "hono": "^4.6.0",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20241127.0",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/node": "^22.10.1",
+    "@types/qrcode": "^1.5.6"
+  }
+}

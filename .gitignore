@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+*.tsbuildinfo
+
+# 内部开发过程文档（不入库）
+.phase*-prompt.md
+_prompts/
+HANDOVER.md
+IMPLEMENTATION_NOTES.md
+REQUIREMENTS.md
