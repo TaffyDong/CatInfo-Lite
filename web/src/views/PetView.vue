@@ -26,7 +26,7 @@ onMounted(async () => {
   const id = padId(String(route.params.id));
   try {
     pet.value = await api.publicPet(id);
-    if (pet.value?.species === 'cat') activeVaccineTab.value = 'triple';
+    if (pet.value?.species === 'cat') activeVaccineTab.value = 'rabies';
     if (pet.value?.lost?.isLost) showLost.value = true;
     await nextTick();
     buildWechatQr();
@@ -144,8 +144,8 @@ function copyQQ(v: string) {
           <span class="chip" :class="vacStatus.color">{{ vacStatus.text }}</span>
         </div>
         <div class="tabs">
-          <div v-if="isCat" class="tab" :class="{ active: activeVaccineTab === 'triple' }" @click="activeVaccineTab = 'triple'">猫三联</div>
           <div class="tab" :class="{ active: activeVaccineTab === 'rabies' }" @click="activeVaccineTab = 'rabies'">狂犬疫苗</div>
+          <div v-if="isCat" class="tab" :class="{ active: activeVaccineTab === 'triple' }" @click="activeVaccineTab = 'triple'">猫三联</div>
         </div>
         <div v-if="isCat && activeVaccineTab === 'triple'">
           <template v-if="latestTriple">
