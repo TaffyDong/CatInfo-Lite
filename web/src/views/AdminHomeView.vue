@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, onMounted, computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { api, fetchQrBlob, getToken, setToken, clearToken, ApiError } from '../lib/api';
 import { showToast } from '../lib/toast';
@@ -13,6 +13,14 @@ const busy = ref(false);
 
 const pets = ref<{ id: string; name: string }[]>([]);
 const listErr = ref('');
+
+// 搜索：按宠物姓名或 id 过滤列表
+const search = ref('');
+const filteredPets = computed(() => {
+  const q = search.value.trim().toLowerCase();
+  if (!q) return pets.value;
+  return pets.value.filter((p) => p.name.toLowerCase().includes(q) || p.id.includes(q));
+});
 
 // 新建
 const showNew = ref(false);
@@ -183,11 +191,18 @@ function printQr() {
         <button class="small ghost" @click="logout">退出</button>
       </div>
 
+      <div v-if="pets.length" class="search-bar card">
+        <input v-model="search" type="search" placeholder="搜索宠物姓名或 id" />
+        <button v-if="search" class="small ghost" @click="search = ''">清除</button>
+        <span class="muted count">{{ filteredPets.length }}/{{ pets.length }}</span>
+      </div>
+
       <p v-if="listErr" style="color: var(--red)">{{ listErr }}</p>
 
       <div v-if="!pets.length" class="card center muted">还没有宠物，点击右上角「新建」开始。</div>
+      <div v-else-if="!filteredPets.length" class="card center muted">没有找到匹配「{{ search }}」的宠物。</div>
 
-      <div v-for="p in pets" :key="p.id" class="pet-row card">
+      <div v-for="p in filteredPets" :key="p.id" class="pet-row card">
         <div class="pet-main" @click="gotoEdit(p.id)">
           <strong>{{ p.name }}</strong>
           <span class="muted">#{{ p.id }}</span>
@@ -269,6 +284,18 @@ function printQr() {
 }
 .head {
   margin-bottom: 12px;
+}
+.search-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 12px;
+}
+.search-bar input {
+  flex: 1;
+}
+.search-bar .count {
+  white-space: nowrap;
 }
 .pet-row {
   padding: 12px 14px;
