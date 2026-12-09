@@ -141,7 +141,7 @@ function parseDrug(input: unknown) {
   const drugCode = asString(d.drugCode);
   const batchNo = asString(d.batchNo);
   if (!name || !manufacturer || !drugCode || !batchNo) {
-    fail(400, 'BAD_REQUEST', '药品信息缺少必填字段（药品名/生产企业/一药一码号/兽药批号）');
+    fail(400, 'BAD_REQUEST', '药品信息缺少必填字段（药品名/生产企业/兽药追溯码/兽药批号）');
   }
   const tradeName = asString(d.tradeName);
   return { name, manufacturer, drugCode, batchNo, ...(tradeName ? { tradeName } : {}) };

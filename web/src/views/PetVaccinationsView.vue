@@ -92,7 +92,7 @@ const latestRabiesIdx = computed(() => latestIndex(rabiesRecords.value));
             </div>
             <p class="muted" v-if="r.drug.tradeName">商品名：{{ r.drug.tradeName }}</p>
             <p class="muted">生产企业：{{ r.drug.manufacturer }}</p>
-            <p class="muted">一药一码号：{{ r.drug.drugCode }}</p>
+            <p class="muted">兽药追溯码：{{ r.drug.drugCode }}</p>
             <p class="muted">兽药批号：{{ r.drug.batchNo }}</p>
             <p class="muted">有效期：{{ validityText(r.validity) }}</p>
           </div>
@@ -113,7 +113,7 @@ const latestRabiesIdx = computed(() => latestIndex(rabiesRecords.value));
             </div>
             <p class="muted" v-if="r.drug.tradeName">商品名：{{ r.drug.tradeName }}</p>
             <p class="muted">生产企业：{{ r.drug.manufacturer }}</p>
-            <p class="muted">一药一码号：{{ r.drug.drugCode }}</p>
+            <p class="muted">兽药追溯码：{{ r.drug.drugCode }}</p>
             <p class="muted">兽药批号：{{ r.drug.batchNo }}</p>
             <p class="muted">有效期：{{ validityText(r.validity) }}</p>
           </div>

@@ -25,7 +25,7 @@ export interface DrugInfo {
   tradeName?: string;
   /** 生产企业 */
   manufacturer: string;
-  /** 一药一码号 */
+  /** 兽药追溯码 */
   drugCode: string;
   /** 兽药批号 */
   batchNo: string;

@@ -456,7 +456,7 @@ async function saveContact() {
         <input v-model="dewInternal.drug.name" placeholder="药品名" />
         <input v-model="dewInternal.drug.tradeName" placeholder="商品名（可选）" />
         <input v-model="dewInternal.drug.manufacturer" placeholder="生产企业" />
-        <input v-model="dewInternal.drug.drugCode" placeholder="一药一码号" />
+        <input v-model="dewInternal.drug.drugCode" placeholder="兽药追溯码" />
         <input v-model="dewInternal.drug.batchNo" placeholder="兽药批号" />
       </div>
       <div class="row mt" style="gap: 8px">
@@ -486,7 +486,7 @@ async function saveContact() {
         <input v-model="dewExternal.drug.name" placeholder="药品名" />
         <input v-model="dewExternal.drug.tradeName" placeholder="商品名（可选）" />
         <input v-model="dewExternal.drug.manufacturer" placeholder="生产企业" />
-        <input v-model="dewExternal.drug.drugCode" placeholder="一药一码号" />
+        <input v-model="dewExternal.drug.drugCode" placeholder="兽药追溯码" />
         <input v-model="dewExternal.drug.batchNo" placeholder="兽药批号" />
       </div>
       <div class="row mt" style="gap: 8px">
@@ -531,7 +531,7 @@ async function saveContact() {
         <input v-model="vacTriple.drug.name" placeholder="药品名" />
         <input v-model="vacTriple.drug.tradeName" placeholder="商品名（可选）" />
         <input v-model="vacTriple.drug.manufacturer" placeholder="生产企业" />
-        <input v-model="vacTriple.drug.drugCode" placeholder="一药一码号" />
+        <input v-model="vacTriple.drug.drugCode" placeholder="兽药追溯码" />
         <input v-model="vacTriple.drug.batchNo" placeholder="兽药批号" />
       </div>
       <div class="row mt" style="gap: 8px">
@@ -558,7 +558,7 @@ async function saveContact() {
         <input v-model="vacRabies.drug.name" placeholder="药品名" />
         <input v-model="vacRabies.drug.tradeName" placeholder="商品名（可选）" />
         <input v-model="vacRabies.drug.manufacturer" placeholder="生产企业" />
-        <input v-model="vacRabies.drug.drugCode" placeholder="一药一码号" />
+        <input v-model="vacRabies.drug.drugCode" placeholder="兽药追溯码" />
         <input v-model="vacRabies.drug.batchNo" placeholder="兽药批号" />
       </div>
       <div class="row mt" style="gap: 8px">

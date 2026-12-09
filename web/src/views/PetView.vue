@@ -159,7 +159,7 @@ function copyQQ(v: string) {
             <p class="muted">接种时间：{{ latestTriple.date }}</p>
             <p class="muted" v-if="latestTriple.drug.tradeName">商品名：{{ latestTriple.drug.tradeName }}</p>
             <p class="muted">生产企业：{{ latestTriple.drug.manufacturer }}</p>
-            <p class="muted">一药一码号：{{ latestTriple.drug.drugCode }}</p>
+            <p class="muted">兽药追溯码：{{ latestTriple.drug.drugCode }}</p>
             <p class="muted">兽药批号：{{ latestTriple.drug.batchNo }}</p>
             <p class="muted">有效期：{{ validityText(latestTriple.validity) }}</p>
           </template>
@@ -176,7 +176,7 @@ function copyQQ(v: string) {
             <p class="muted">接种时间：{{ latestRabies.date }}</p>
             <p class="muted" v-if="latestRabies.drug.tradeName">商品名：{{ latestRabies.drug.tradeName }}</p>
             <p class="muted">生产企业：{{ latestRabies.drug.manufacturer }}</p>
-            <p class="muted">一药一码号：{{ latestRabies.drug.drugCode }}</p>
+            <p class="muted">兽药追溯码：{{ latestRabies.drug.drugCode }}</p>
             <p class="muted">兽药批号：{{ latestRabies.drug.batchNo }}</p>
             <p class="muted">有效期：{{ validityText(latestRabies.validity) }}</p>
           </template>
@@ -206,7 +206,7 @@ function copyQQ(v: string) {
             <p class="muted">驱虫时间：{{ internal.date }}</p>
             <p class="muted" v-if="internal.drug.tradeName">商品名：{{ internal.drug.tradeName }}</p>
             <p class="muted">生产企业：{{ internal.drug.manufacturer }}</p>
-            <p class="muted">一药一码号：{{ internal.drug.drugCode }}</p>
+            <p class="muted">兽药追溯码：{{ internal.drug.drugCode }}</p>
             <p class="muted">兽药批号：{{ internal.drug.batchNo }}</p>
             <p class="muted">有效期：{{ validityText(internal.validity) }}</p>
           </template>
@@ -224,7 +224,7 @@ function copyQQ(v: string) {
             <p class="muted">驱虫时间：{{ external.date }}</p>
             <p class="muted" v-if="external.drug.tradeName">商品名：{{ external.drug.tradeName }}</p>
             <p class="muted">生产企业：{{ external.drug.manufacturer }}</p>
-            <p class="muted">一药一码号：{{ external.drug.drugCode }}</p>
+            <p class="muted">兽药追溯码：{{ external.drug.drugCode }}</p>
             <p class="muted">兽药批号：{{ external.drug.batchNo }}</p>
             <p class="muted">有效期：{{ validityText(external.validity) }}</p>
           </template>
