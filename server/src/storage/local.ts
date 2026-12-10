@@ -10,6 +10,7 @@ import type { Pet, Settings } from '@catinfo/shared';
 import type {
   ExportBundle,
   PhotoRef,
+  SiteImage,
   Storage,
   StoredPhoto
 } from './types';
@@ -34,6 +35,15 @@ export class LocalStorage implements Storage {
   private photoPath(key: string): string {
     // basename 防止路径穿越
     return path.join(this.photosDir(), path.basename(key));
+  }
+
+  /** 主页自定义图片的二进制路径（固定文件名，存于数据根目录）。 */
+  private siteImagePath(): string {
+    return path.join(this.baseDir, 'site-home-image');
+  }
+
+  private siteImageMetaPath(): string {
+    return `${this.siteImagePath()}.json`;
   }
 
   async init(): Promise<void> {
@@ -143,6 +153,40 @@ export class LocalStorage implements Storage {
     const p = this.photoPath(key);
     await fs.rm(p, { force: true });
     await fs.rm(`${p}.json`, { force: true });
+  }
+
+  // ---- 站点图片（主页自定义图片） ----
+  async getSiteImage(): Promise<SiteImage | null> {
+    try {
+      const meta = JSON.parse(await fs.readFile(this.siteImageMetaPath(), 'utf8')) as {
+        mimeType: string;
+        sizeBytes: number;
+      };
+      const buf = await fs.readFile(this.siteImagePath());
+      return {
+        bytes: new Uint8Array(buf),
+        mimeType: meta.mimeType,
+        sizeBytes: meta.sizeBytes
+      };
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw err;
+    }
+  }
+
+  async putSiteImage(bytes: Uint8Array, mimeType: string): Promise<void> {
+    await fs.mkdir(this.baseDir, { recursive: true });
+    await fs.writeFile(this.siteImagePath(), Buffer.from(bytes));
+    await fs.writeFile(
+      this.siteImageMetaPath(),
+      JSON.stringify({ mimeType, sizeBytes: bytes.byteLength }),
+      'utf8'
+    );
+  }
+
+  async deleteSiteImage(): Promise<void> {
+    await fs.rm(this.siteImagePath(), { force: true });
+    await fs.rm(this.siteImageMetaPath(), { force: true });
   }
 
   async exportAll(): Promise<ExportBundle> {

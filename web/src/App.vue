@@ -14,6 +14,7 @@ import { toast } from './lib/toast';
 :root {
   --brand: #f4a261;
   --brand-deep: #e76f51;
+  --brand-rgb: 244, 162, 97;
   --text: #2b2b2b;
   --muted: #8a8a8a;
   --line: #ececec;

@@ -5,6 +5,7 @@ import { getLatestInternalRecord, getLatestExternalRecord, computeTripleProgress
 import type { DewormingRecord, VaccinationRecord, CatTripleInfo } from '@catinfo/shared';
 import { api } from '../lib/api';
 import { ageText } from '../lib/util';
+import { site } from '../lib/site';
 import QRCode from 'qrcode';
 
 const route = useRoute();
@@ -26,6 +27,7 @@ onMounted(async () => {
   const id = padId(String(route.params.id));
   try {
     pet.value = await api.publicPet(id);
+    if (pet.value?.name) document.title = `${pet.value.name}-${site.siteName}`;
     if (pet.value?.species === 'cat') activeVaccineTab.value = 'rabies';
     if (pet.value?.lost?.isLost) showLost.value = true;
     await nextTick();

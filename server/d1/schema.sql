@@ -34,3 +34,12 @@ CREATE TABLE IF NOT EXISTS photos (
 
 CREATE INDEX IF NOT EXISTS idx_photos_pet_id ON photos (pet_id);
 CREATE INDEX IF NOT EXISTS idx_pets_species ON pets (species);
+
+-- 站点图片（主页自定义图片，单例）。BLOB 同样受 D1 单值 ≤ 2MB 硬限制。
+CREATE TABLE IF NOT EXISTS site_assets (
+  id         TEXT PRIMARY KEY,
+  mime_type  TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 2097152),
+  data       BLOB NOT NULL CHECK (length(data) <= 2097152),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);

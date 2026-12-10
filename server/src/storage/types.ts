@@ -65,6 +65,20 @@ export interface ExportBundle {
   photos: ExportPhoto[];
 }
 
+/** 主页自定义图片（站点设置的一部分，独立于宠物照片存取）。 */
+export interface SiteImage {
+  bytes: Uint8Array;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+/** 站点图片存储：单张主页图片。 */
+export interface SiteImageStore {
+  getSiteImage(): Promise<SiteImage | null>;
+  putSiteImage(bytes: Uint8Array, mimeType: string): Promise<void>;
+  deleteSiteImage(): Promise<void>;
+}
+
 /** 导入 / 导出所需的整体读写。 */
 export interface ImportExportStore {
   exportAll(): Promise<ExportBundle>;
@@ -72,7 +86,12 @@ export interface ImportExportStore {
 }
 
 /** 完整存储接口。 */
-export interface Storage extends SettingsStore, PetStore, PhotoStore, ImportExportStore {
+export interface Storage
+  extends SettingsStore,
+    PetStore,
+    PhotoStore,
+    SiteImageStore,
+    ImportExportStore {
   /** 初始化（创建目录 / 校验表结构等）。 */
   init(): Promise<void>;
 }

@@ -173,7 +173,27 @@ export interface Settings {
   storageBackend: StorageBackend;
   /** 向导是否已完成；完成后永久不可再访问。 */
   wizardCompleted: boolean;
+  /** 主题色（#rrggbb）。站点设置，可选；老实例缺省时回退默认值。 */
+  themeColor?: string;
+  /** 站点名称。可选；老实例缺省时回退默认值。 */
+  siteName?: string;
+  /** 主页标语。可选；缺省或空串时回退默认文案。 */
+  slogan?: string;
+  /** 主页自定义图片的元信息（二进制存于独立的站点图片存储）。 */
+  homeImage?: {
+    mimeType: 'image/jpeg' | 'image/png';
+    sizeBytes: number;
+  };
 }
+
+/** 站点外观默认值（前后端共用，向后兼容老实例）。 */
+export const DEFAULT_THEME_COLOR = '#f4a261';
+export const DEFAULT_SITE_NAME = 'catinfo lite';
+export const DEFAULT_SLOGAN = '每只毛孩子都有一张专属身份证';
+/** 主页标语最大字符数（按 Unicode 码点计）。 */
+export const SLOGAN_MAX_LENGTH = 30;
+/** 站点名称最大字符数。 */
+export const SITE_NAME_MAX_LENGTH = 40;
 
 /** 判断宠物档案是否"建档完成"（有照片）——决定访客是否可见（§2.6 / §4）。 */
 export function isProfileComplete(pet: Pick<Pet, 'photo'>): boolean {

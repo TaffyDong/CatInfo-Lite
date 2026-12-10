@@ -11,6 +11,7 @@ import type {
   ExportBundle,
   ExportPhoto,
   PhotoRef,
+  SiteImage,
   Storage,
   StoredPhoto
 } from './types';
@@ -121,6 +122,31 @@ export class D1Storage implements Storage {
 
   async deletePhoto(key: string): Promise<void> {
     await this.db.prepare('DELETE FROM photos WHERE id = ?').bind(key).run();
+  }
+
+  // ---- 站点图片（主页自定义图片，存于独立的 site_assets 表，单例） ----
+  async getSiteImage(): Promise<SiteImage | null> {
+    const row = await this.db
+      .prepare('SELECT mime_type, data FROM site_assets WHERE id = ?')
+      .bind('singleton')
+      .first<{ mime_type: string; data: ArrayBuffer }>();
+    if (!row) return null;
+    const bytes = new Uint8Array(row.data);
+    return { bytes, mimeType: row.mime_type, sizeBytes: bytes.byteLength };
+  }
+
+  async putSiteImage(bytes: Uint8Array, mimeType: string): Promise<void> {
+    await this.db
+      .prepare(
+        'INSERT INTO site_assets (id, mime_type, size_bytes, data) VALUES (?, ?, ?, ?) ' +
+          'ON CONFLICT(id) DO UPDATE SET mime_type = excluded.mime_type, size_bytes = excluded.size_bytes, data = excluded.data'
+      )
+      .bind('singleton', mimeType, bytes.byteLength, bytes)
+      .run();
+  }
+
+  async deleteSiteImage(): Promise<void> {
+    await this.db.prepare('DELETE FROM site_assets WHERE id = ?').bind('singleton').run();
   }
 
   // ---- 导入 / 导出 ----

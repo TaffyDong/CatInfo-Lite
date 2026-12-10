@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue';
+import { ref, reactive, onMounted, computed } from 'vue';
 import { useRouter } from 'vue-router';
+import { SLOGAN_MAX_LENGTH } from '@catinfo/shared';
 import { api, fetchQrBlob, getToken, setToken, clearToken, ApiError } from '../lib/api';
+import { applySite, homeImageUrl, refreshTitle } from '../lib/site';
 import { showToast } from '../lib/toast';
 
 const router = useRouter();
@@ -32,6 +34,136 @@ const qrUrl = ref('');
 const qrPet = ref('');
 // 导出说明
 const showExport = ref(false);
+
+// —— 站点设置 ——
+const showSettings = ref(false);
+const st = reactive({ siteName: '', themeColor: '#f4a261', slogan: '' });
+const stErr = ref('');
+const stBusy = ref(false);
+const sloganMax = SLOGAN_MAX_LENGTH;
+const sloganLen = computed(() => Array.from(st.slogan).length);
+const sloganOver = computed(() => sloganLen.value > sloganMax);
+const presets = ['#f4a261', '#e76f51', '#2a9d8f', '#457b9d', '#8e44ad', '#e63946', '#d4a017', '#333333'];
+const homePreview = ref('');
+const homeErr = ref('');
+const homeBusy = ref(false);
+const pendingHomeFile = ref<File | null>(null);
+
+async function openSettings() {
+  stErr.value = '';
+  try {
+    const s = await api.adminSettings();
+    st.siteName = s.siteName;
+    st.themeColor = s.themeColor;
+    st.slogan = s.slogan;
+    homePreview.value = s.hasHomeImage ? homeImageUrl() : '';
+    pendingHomeFile.value = null;
+    homeErr.value = '';
+    showSettings.value = true;
+  } catch (e) {
+    showToast((e as Error).message || '读取站点设置失败', 'error');
+  }
+}
+
+async function saveSettings() {
+  stErr.value = '';
+  if (!st.siteName.trim()) {
+    stErr.value = '站点名称不能为空';
+    return;
+  }
+  if (sloganOver.value) {
+    stErr.value = `主页标语不能超过 ${sloganMax} 个字符`;
+    return;
+  }
+  stBusy.value = true;
+  try {
+    const r = await api.saveSettings({
+      siteName: st.siteName.trim(),
+      themeColor: st.themeColor,
+      slogan: st.slogan
+    });
+    applySite(r);
+    refreshTitle('管理后台');
+    showToast('站点设置已保存', 'success');
+    showSettings.value = false;
+  } catch (e) {
+    stErr.value = (e as Error).message || '保存失败';
+  } finally {
+    stBusy.value = false;
+  }
+}
+
+function pickPreset(c: string) {
+  st.themeColor = c;
+}
+
+function onHomeFile(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+  homeErr.value = '';
+  if (!['image/jpeg', 'image/png'].includes(file.type)) {
+    homeErr.value = '仅支持 jpg / png 图片';
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    homeErr.value = '图片大小不能超过 5MB';
+    return;
+  }
+  if (homePreview.value.startsWith('blob:')) URL.revokeObjectURL(homePreview.value);
+  homePreview.value = URL.createObjectURL(file);
+  pendingHomeFile.value = file;
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      resolve(result.includes(',') ? result.slice(result.indexOf(',') + 1) : result);
+    };
+    reader.onerror = () => reject(new Error('读取图片失败'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function uploadHome() {
+  if (!pendingHomeFile.value) {
+    homeErr.value = '请先选择图片';
+    return;
+  }
+  homeBusy.value = true;
+  homeErr.value = '';
+  try {
+    const file = pendingHomeFile.value;
+    const base64 = await fileToBase64(file);
+    const r = await api.uploadHomeImage(base64, file.type);
+    applySite(r);
+    homePreview.value = homeImageUrl();
+    pendingHomeFile.value = null;
+    showToast('主页图片已更新', 'success');
+  } catch (e) {
+    homeErr.value = (e as Error).message || '上传失败';
+  } finally {
+    homeBusy.value = false;
+  }
+}
+
+async function removeHome() {
+  homeBusy.value = true;
+  homeErr.value = '';
+  try {
+    const r = await api.deleteHomeImage();
+    applySite(r);
+    homePreview.value = '';
+    pendingHomeFile.value = null;
+    showToast('已恢复默认主页', 'success');
+  } catch (e) {
+    homeErr.value = (e as Error).message || '操作失败';
+  } finally {
+    homeBusy.value = false;
+  }
+}
 
 async function loadList() {
   listErr.value = '';
@@ -186,6 +318,7 @@ function printQr() {
       <div class="head row">
         <h2>宠物列表</h2>
         <div class="spacer"></div>
+        <button class="small ghost" @click="openSettings">⚙ 站点设置</button>
         <button class="small ghost" @click="showExport = true">数据导出说明</button>
         <button class="small" @click="showNew = true">+ 新建</button>
         <button class="small ghost" @click="logout">退出</button>
@@ -263,10 +396,73 @@ function printQr() {
       <div class="modal">
         <h3>数据导出（免登录暗号）</h3>
         <p class="mt">数据导出不通过页面按钮，而是用「暗号」触发：</p>
-        <p class="muted mt"><strong>服务器部署：</strong>在程序根目录创建同名的一对 <code>&lt;uuid&gt;.json</code>（文件）与 <code>&lt;uuid&gt;/</code>（文件夹），然后访问 <code>https://域名/&lt;uuid&gt;</code> 即触发导出（JSON 写入文件、ZIP（含图片）写入文件夹）。</p>
+        <p class="muted mt"><strong>服务器部署：</strong>在 <strong>data 数据目录</strong>（默认 <code>&lt;repo&gt;/data</code>，可用环境变量 <code>CATINFO_DATA_DIR</code> 覆盖）下创建同名的一对 <code>&lt;uuid&gt;.json</code>（文件）与 <code>&lt;uuid&gt;/</code>（文件夹），然后访问 <code>https://域名/&lt;uuid&gt;</code> 即触发导出（JSON 写入文件、ZIP（含图片）写入文件夹）。</p>
         <p class="muted mt"><strong>serverless 部署：</strong>在平台配置名为 <code>&lt;uuid&gt;</code> 的环境变量，访问 <code>https://域名/&lt;uuid&gt;</code> 直接下载 ZIP。</p>
         <p class="muted mt">⚠️ 导出含全部数据（含未公开联系方式），<code>&lt;uuid&gt;</code> 等同密钥，请保密。</p>
         <div class="center mt"><button @click="showExport = false">知道了</button></div>
+      </div>
+    </div>
+
+    <!-- 站点设置 -->
+    <div v-if="showSettings" class="overlay" @click.self="showSettings = false">
+      <div class="modal col settings-modal">
+        <h3>站点设置</h3>
+
+        <div class="field">
+          <label>站点名称</label>
+          <input v-model="st.siteName" maxlength="40" placeholder="如 catinfo lite" />
+          <p class="muted">用于浏览器标题与主页显示，默认「catinfo lite」。</p>
+        </div>
+
+        <div class="field">
+          <label>主题色</label>
+          <div class="swatches">
+            <button
+              v-for="c in presets"
+              :key="c"
+              type="button"
+              class="swatch"
+              :class="{ sel: st.themeColor.toLowerCase() === c.toLowerCase() }"
+              :style="{ background: c }"
+              @click="pickPreset(c)"
+            ></button>
+          </div>
+          <div class="row">
+            <input type="color" v-model="st.themeColor" class="color-input" />
+            <input v-model="st.themeColor" maxlength="7" placeholder="#f4a261" />
+          </div>
+          <p class="muted">保存后全站立即生效（含浏览器地址栏 theme-color）。</p>
+        </div>
+
+        <div class="field">
+          <label>主页标语</label>
+          <input v-model="st.slogan" placeholder="留空使用默认：每只毛孩子都有一张专属身份证" />
+          <p class="muted" :style="sloganOver ? 'color: var(--red)' : ''">
+            {{ sloganLen }} / {{ sloganMax }}{{ sloganOver ? '（超出上限）' : '' }}
+          </p>
+        </div>
+
+        <div class="field">
+          <label>主页图片（jpg / png，≤ 5MB；未设置时使用默认）</label>
+          <div v-if="homePreview" class="home-preview">
+            <img :src="homePreview" alt="主页图片预览" />
+          </div>
+          <input type="file" accept="image/jpeg,image/png" @change="onHomeFile" />
+          <p v-if="homeErr" style="color: var(--red)">{{ homeErr }}</p>
+          <div class="row">
+            <button class="small ghost" :disabled="homeBusy || !pendingHomeFile" @click="uploadHome">
+              {{ homeBusy ? '处理中…' : '上传图片' }}
+            </button>
+            <button class="small danger" :disabled="homeBusy || !homePreview" @click="removeHome">恢复默认/移除</button>
+          </div>
+        </div>
+
+        <p v-if="stErr" style="color: var(--red)">{{ stErr }}</p>
+        <div class="row">
+          <button class="ghost" @click="showSettings = false">取消</button>
+          <div class="spacer"></div>
+          <button :disabled="stBusy" @click="saveSettings">{{ stBusy ? '保存中…' : '保存' }}</button>
+        </div>
       </div>
     </div>
   </div>
@@ -311,5 +507,39 @@ function printQr() {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+.settings-modal {
+  max-width: 420px;
+  max-height: 86vh;
+  overflow-y: auto;
+}
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  padding: 0;
+}
+.swatch.sel {
+  border-color: #333;
+  box-shadow: 0 0 0 2px #fff inset;
+}
+.color-input {
+  width: 48px;
+  height: 38px;
+  padding: 2px;
+  flex: none;
+}
+.home-preview img {
+  max-width: 100%;
+  max-height: 160px;
+  border-radius: 8px;
+  display: block;
+  margin-bottom: 8px;
 }
 </style>

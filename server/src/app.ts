@@ -36,7 +36,12 @@ import {
   type TripleVersion,
   type VaccinationRecord,
   type VaccinationSet,
-  type Validity
+  type Validity,
+  DEFAULT_SITE_NAME,
+  DEFAULT_SLOGAN,
+  DEFAULT_THEME_COLOR,
+  SITE_NAME_MAX_LENGTH,
+  SLOGAN_MAX_LENGTH
 } from '@catinfo/shared';
 import type { Storage } from './storage/types';
 import { hashPassword, verifyPassword, type AuthAlgo } from './auth';
@@ -74,6 +79,10 @@ export interface AppDeps {
 
 /** 照片上传上限（§2.6：单张 ≤ 5MB）。 */
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+/** 主页自定义图片上传上限（5MB）。 */
+const MAX_SITE_IMAGE_BYTES = 5 * 1024 * 1024;
+/** 合法主题色格式：#rrggbb。 */
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png']);
 const ALLOWED_BACKENDS: readonly StorageBackend[] = ['local', 'd1', 'kv', 'r2'];
 
@@ -233,6 +242,28 @@ interface ExportJson {
   pets: Pet[];
 }
 
+/** 面向公众的站点设置（默认值已填充，向后兼容老实例）。 */
+interface PublicSiteSettings {
+  siteName: string;
+  themeColor: string;
+  slogan: string;
+  hasHomeImage: boolean;
+}
+
+function resolveThemeColor(value: string | undefined): string {
+  return value && HEX_COLOR_RE.test(value) ? value.toLowerCase() : DEFAULT_THEME_COLOR;
+}
+
+/** 从设置中解析出「生效中」的站点外观配置，缺省回退默认值。 */
+function resolveSiteSettings(settings: Settings | null): PublicSiteSettings {
+  return {
+    siteName: settings?.siteName?.trim() || DEFAULT_SITE_NAME,
+    themeColor: resolveThemeColor(settings?.themeColor),
+    slogan: settings?.slogan?.trim() || DEFAULT_SLOGAN,
+    hasHomeImage: Boolean(settings?.homeImage)
+  };
+}
+
 export function createApp(deps: AppDeps): Hono {
   const storage = deps.storage;
   const config = deps.config ?? {};
@@ -387,6 +418,8 @@ export function createApp(deps: AppDeps): Hono {
   };
   app.use('/api/admin/pets', requireAuth);
   app.use('/api/admin/pets/*', requireAuth);
+  app.use('/api/admin/settings', requireAuth);
+  app.use('/api/admin/settings/*', requireAuth);
 
   async function loadPet(id: string): Promise<Pet> {
     const pet = await storage.getPet(id);
@@ -740,6 +773,95 @@ export function createApp(deps: AppDeps): Hono {
     });
   });
 
+  // ---------- 管理：站点设置 ----------
+  app.get('/api/admin/settings', async (c) => {
+    const settings = await storage.getSettings();
+    return jsonOk(c, resolveSiteSettings(settings));
+  });
+
+  app.put('/api/admin/settings', async (c) => {
+    const settings = await storage.getSettings();
+    if (!settings) fail(400, 'BAD_REQUEST', '站点尚未初始化');
+    const body = await readJson(c);
+    const next: Settings = { ...settings };
+
+    if (body.siteName !== undefined) {
+      const name = asString(body.siteName)?.trim();
+      if (!name) fail(400, 'BAD_REQUEST', '站点名称不能为空');
+      if ([...name].length > SITE_NAME_MAX_LENGTH) {
+        fail(400, 'BAD_REQUEST', `站点名称不能超过 ${SITE_NAME_MAX_LENGTH} 个字符`);
+      }
+      next.siteName = name;
+    }
+
+    if (body.themeColor !== undefined) {
+      const color = asString(body.themeColor)?.trim();
+      if (!color || !HEX_COLOR_RE.test(color)) {
+        fail(400, 'BAD_REQUEST', '主题色必须为 #rrggbb 格式');
+      }
+      next.themeColor = color.toLowerCase();
+    }
+
+    if (body.slogan !== undefined) {
+      const raw = asString(body.slogan) ?? '';
+      if ([...raw].length > SLOGAN_MAX_LENGTH) {
+        fail(400, 'BAD_REQUEST', `主页标语不能超过 ${SLOGAN_MAX_LENGTH} 个字符`);
+      }
+      const slogan = raw.trim();
+      if (slogan) next.slogan = slogan;
+      else delete next.slogan;
+    }
+
+    await storage.saveSettings(next);
+    return jsonOk(c, resolveSiteSettings(next));
+  });
+
+  app.put('/api/admin/settings/home-image', async (c) => {
+    const settings = await storage.getSettings();
+    if (!settings) fail(400, 'BAD_REQUEST', '站点尚未初始化');
+
+    const contentType = c.req.header('content-type') ?? '';
+    let bytes: Uint8Array;
+    let mime: string;
+    if (contentType.includes('multipart/form-data')) {
+      const form = await c.req.parseBody();
+      const file = form['image'] ?? form['file'] ?? form['photo'];
+      if (!(file instanceof File)) fail(400, 'BAD_REQUEST', '缺少图片文件');
+      bytes = new Uint8Array(await file.arrayBuffer());
+      mime = file.type;
+    } else {
+      const body = await readJson(c);
+      const base64 = asString(body.base64);
+      const ct = asString(body.contentType);
+      if (!base64 || !ct) fail(400, 'BAD_REQUEST', '缺少图片数据（base64/contentType）');
+      bytes = base64ToBytes(base64);
+      mime = ct;
+    }
+
+    if (!ALLOWED_MIME.has(mime)) fail(400, 'BAD_REQUEST', '仅支持 image/jpeg 与 image/png');
+    if (bytes.length > MAX_SITE_IMAGE_BYTES) fail(400, 'BAD_REQUEST', '图片大小超过 5MB 上限');
+    const info = getImageInfo(bytes);
+    if (!info) fail(400, 'BAD_REQUEST', '无法识别图片尺寸');
+
+    await storage.putSiteImage(bytes, mime);
+    const next: Settings = {
+      ...settings,
+      homeImage: { mimeType: mime as 'image/jpeg' | 'image/png', sizeBytes: bytes.length }
+    };
+    await storage.saveSettings(next);
+    return jsonOk(c, resolveSiteSettings(next));
+  });
+
+  app.delete('/api/admin/settings/home-image', async (c) => {
+    const settings = await storage.getSettings();
+    if (!settings) fail(400, 'BAD_REQUEST', '站点尚未初始化');
+    await storage.deleteSiteImage();
+    const next: Settings = { ...settings };
+    delete next.homeImage;
+    await storage.saveSettings(next);
+    return jsonOk(c, resolveSiteSettings(next));
+  });
+
   // 公开只读元信息：前端用于判断是否需向导、后台路径、站点域名（不含任何秘密）
   app.get('/api/public/meta', async (c) => {
     const settings = await storage.getSettings();
@@ -747,6 +869,27 @@ export function createApp(deps: AppDeps): Hono {
       initialized: Boolean(settings?.wizardCompleted),
       adminPath: settings?.adminPath ?? null,
       siteDomain: settings?.siteDomain ?? null
+    });
+  });
+
+  // 公开站点设置：主题色 / 站点名 / 标语 / 是否有主页图片（默认值已填充）
+  app.get('/api/public/settings', async (c) => {
+    const settings = await storage.getSettings();
+    return jsonOk(c, resolveSiteSettings(settings));
+  });
+
+  // 公开主页图片（未设置时 404，前端回退默认展示）
+  app.get('/api/public/site/home-image', async (c) => {
+    const image = await storage.getSiteImage();
+    if (!image) fail(404, 'NOT_FOUND', '未设置主页图片');
+    const etag = `"site-home-${image.sizeBytes}"`;
+    const ifNone = c.req.header('if-none-match');
+    if (ifNone && ifNone === etag) {
+      return new Response(null, { status: 304, headers: { ETag: etag, 'Cache-Control': 'no-store' } });
+    }
+    return new Response(image.bytes as unknown as BodyInit, {
+      status: 200,
+      headers: { 'Content-Type': image.mimeType, ETag: etag, 'Cache-Control': 'no-store' }
     });
   });
 

@@ -74,9 +74,9 @@ Node 入口 `server/src/node.ts`：`/api/*` 交给 API；其余路径先找 `web
 用环境变量 `EXPORT_UUID`：访问 `https://<站点>/<EXPORT_UUID>` 直接下载 ZIP（`data.json` + `photos/`）。改掉 `EXPORT_UUID` 即更换/关闭。
 
 ### 服务器（Node）
-用**双要素文件+目录**（同一操作系统目录下文件与目录不能同名，故用一个 `.json` 文件 + 同名目录）：
+用**双要素文件+目录**（同一操作系统目录下文件与目录不能同名，故用一个 `.json` 文件 + 同名目录）。这对文件/目录需要创建在**程序的数据目录（data 目录）**下，而**不是**程序（仓库）根目录。数据目录默认为 `<repo>/data`，可用环境变量 `CATINFO_DATA_DIR` 覆盖：
 ```bash
-cd "$CATINFO_DATA_DIR"          # 程序的数据根目录
+cd "$CATINFO_DATA_DIR"          # 数据目录（默认 <repo>/data），不是程序根目录
 touch <uuid>.json && mkdir <uuid>
 ```
 此后访问 `/<uuid>` 即触发导出：

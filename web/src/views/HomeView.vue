@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { ref, nextTick, onBeforeUnmount } from 'vue';
+import { ref, nextTick, onBeforeUnmount, computed } from 'vue';
 import { useRouter } from 'vue-router';
 import jsQR from 'jsqr';
 import { api } from '../lib/api';
+import { site, homeImageUrl } from '../lib/site';
 
 const router = useRouter();
 const idInput = ref('');
 const errorMsg = ref('');
 const modal = ref(false);
 const busy = ref(false);
+const heroImage = computed(() => homeImageUrl());
 
 // —— 扫码相关状态 ——
 const scanning = ref(false);
@@ -165,9 +167,10 @@ onBeforeUnmount(() => {
 <template>
   <div class="home">
     <div class="hero">
-      <div class="paw">🐾</div>
-      <h1>catinfo lite</h1>
-      <p class="muted">每只毛孩子都有一张专属身份证</p>
+      <img v-if="site.hasHomeImage" :src="heroImage" alt="主页图片" class="hero-img" />
+      <div v-else class="paw">🐾</div>
+      <h1>{{ site.siteName }}</h1>
+      <p class="muted">{{ site.slogan }}</p>
     </div>
 
     <div class="search card">
@@ -223,6 +226,13 @@ onBeforeUnmount(() => {
   font-size: 26px;
   margin-top: 10px;
 }
+.hero-img {
+  width: 100%;
+  max-height: 220px;
+  object-fit: cover;
+  border-radius: 12px;
+  display: block;
+}
 .paw {
   font-size: 52px;
 }
@@ -263,7 +273,7 @@ onBeforeUnmount(() => {
 .scan-frame {
   position: absolute;
   inset: 15%;
-  border: 3px solid rgba(244, 162, 97, 0.9);
+  border: 3px solid rgba(var(--brand-rgb), 0.9);
   border-radius: 12px;
   box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.25);
   pointer-events: none;

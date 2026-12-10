@@ -22,6 +22,14 @@ export interface Meta {
   siteDomain: string | null;
 }
 
+/** 站点外观设置（公开接口返回；默认值已在服务端填充）。 */
+export interface PublicSiteSettings {
+  siteName: string;
+  themeColor: string;
+  slogan: string;
+  hasHomeImage: boolean;
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(message: string, status: number) {
@@ -61,6 +69,7 @@ const put = (body: unknown) => JSON.stringify(body);
 
 export const api = {
   meta: () => request<Meta>('/api/public/meta'),
+  publicSettings: () => request<PublicSiteSettings>('/api/public/settings'),
   setupState: () => request<{ initialized: boolean; storageBackend: string | null }>('/api/setup/state'),
   setupSubmit: (b: unknown) => request('/api/setup/submit', { method: 'POST', body: post(b) }),
   setupImport: (b: unknown) => request<{ ok: boolean; imported: { pets: number; photos: number } }>(
@@ -99,6 +108,18 @@ export const api = {
     request<{ pet: unknown }>(`/api/admin/pets/${id}/lost`, { method: 'POST', body: post(b) }, true),
   clearLost: (id: string) => request<{ pet: unknown }>(`/api/admin/pets/${id}/lost`, { method: 'DELETE' }, true),
   qrUrl: (id: string) => `/api/admin/pets/${id}/qr`,
+
+  adminSettings: () => request<PublicSiteSettings>('/api/admin/settings', {}, true),
+  saveSettings: (b: unknown) =>
+    request<PublicSiteSettings>('/api/admin/settings', { method: 'PUT', body: put(b) }, true),
+  uploadHomeImage: (base64: string, contentType: string) =>
+    request<PublicSiteSettings>(
+      '/api/admin/settings/home-image',
+      { method: 'PUT', body: put({ base64, contentType }) },
+      true
+    ),
+  deleteHomeImage: () =>
+    request<PublicSiteSettings>('/api/admin/settings/home-image', { method: 'DELETE' }, true),
 
   publicPet: (id: string) => request<Record<string, unknown>>(`/api/public/pets/${id}`),
   photoUrl: (id: string) => `/api/public/pets/${id}/photo`
