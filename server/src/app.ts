@@ -467,7 +467,7 @@ export function createApp(deps: AppDeps): Hono {
       const check = validateNewId(rawId, existing);
       if (!check.valid) {
         if (check.reason === 'duplicate') fail(409, 'CONFLICT', `宠物 id 已存在：${check.normalized ?? rawId}`);
-        if (check.reason === 'reserved') fail(400, 'BAD_REQUEST', '000 为保留 id，不能分配');
+        if (check.reason === 'reserved') fail(400, 'BAD_REQUEST', 'id 000 为系统保留，不可使用');
         fail(400, 'BAD_REQUEST', '宠物 id 必须为合法 3 位数字');
       }
       id = check.normalized as string;

@@ -12,6 +12,12 @@ const modal = ref(false);
 const busy = ref(false);
 const heroImage = computed(() => homeImageUrl());
 
+// —— 后台入口弹窗（首页输入 000 触发） ——
+const adminModal = ref(false);
+const adminPath = ref('');
+const adminErr = ref('');
+const adminInputRef = ref<HTMLInputElement | null>(null);
+
 // —— 扫码相关状态 ——
 const scanning = ref(false);
 const scanError = ref('');
@@ -25,6 +31,30 @@ function showError(msg: string) {
   modal.value = true;
 }
 
+// —— 后台入口弹窗 ——
+function openAdminModal() {
+  adminPath.value = '';
+  adminErr.value = '';
+  adminModal.value = true;
+  void nextTick(() => adminInputRef.value?.focus());
+}
+
+function closeAdminModal() {
+  adminModal.value = false;
+  adminPath.value = '';
+  adminErr.value = '';
+}
+
+function gotoAdmin() {
+  const path = adminPath.value.trim().replace(/^\/+|\/+$/g, '');
+  if (path === '') {
+    adminErr.value = '请输入路径';
+    return;
+  }
+  closeAdminModal();
+  router.push('/' + path);
+}
+
 async function submit() {
   const raw = idInput.value.trim();
   if (raw === '') {
@@ -36,6 +66,10 @@ async function submit() {
     return;
   }
   const padded = raw.padStart(3, '0');
+  if (padded === '000') {
+    openAdminModal();
+    return;
+  }
   busy.value = true;
   try {
     await api.publicPet(padded);
@@ -195,6 +229,27 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <!-- 后台入口弹窗 -->
+    <div v-if="adminModal" class="overlay" @click.self="closeAdminModal">
+      <div class="modal center admin-modal">
+        <h3>进入管理后台</h3>
+        <p class="muted" style="margin: 8px 0 12px">请输入后台访问路径</p>
+        <div class="field" style="text-align: left">
+          <input
+            ref="adminInputRef"
+            v-model="adminPath"
+            placeholder="后台路径"
+            @keyup.enter="gotoAdmin"
+          />
+        </div>
+        <p v-if="adminErr" style="color: var(--red); margin-top: 8px">{{ adminErr }}</p>
+        <div class="row" style="justify-content: flex-end; margin-top: 14px">
+          <button class="ghost" @click="closeAdminModal">取消</button>
+          <button @click="gotoAdmin">进入</button>
+        </div>
+      </div>
+    </div>
+
     <!-- 扫码弹窗 -->
     <div v-if="scanning" class="overlay" @click.self="cancelScan">
       <div class="modal center scan-modal">
@@ -282,5 +337,8 @@ onBeforeUnmount(() => {
   color: var(--red);
   font-size: 14px;
   margin-top: 10px;
+}
+.admin-modal {
+  max-width: 360px;
 }
 </style>

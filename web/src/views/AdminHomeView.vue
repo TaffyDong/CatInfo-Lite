@@ -223,6 +223,11 @@ function metaAdminPath(): string {
 
 async function createPet() {
   newErr.value = '';
+  const rawId = newPet.value.id.trim();
+  if (rawId !== '' && rawId.padStart(3, '0') === '000') {
+    newErr.value = 'id 000 为系统保留，不可使用';
+    return;
+  }
   busy.value = true;
   try {
     const r = await api.createPet({
