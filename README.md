@@ -6,8 +6,9 @@
 
 ## 功能
 
-- **访客主页**（公开免登录）：可按宠物 id 查询，或用摄像头**扫码二维码快速进入**对应档案；展示照片、姓名与年龄、绝育 / 驱虫 / 疫苗情况、走失提示、主人联系方式（按场景公开）。
-- **管理后台**（单用户，仅密码登录）：宠物档案的录入与修改，含照片上传、出生日期、绝育、驱虫、疫苗、联系方式、走失标记、二维码下载；宠物列表支持**按姓名或 id 实时搜索**。
+- **访客主页**（公开免登录）：可按宠物 id 查询，或用摄像头**扫码二维码快速进入**对应档案；也可在首页输入 `000` 调出后台访问路径弹窗（PWA 无地址栏场景下的后台入口）。展示照片、姓名与年龄、**性别标识**、绝育 / 怀孕 / 驱虫 / 疫苗情况、走失提示、主人联系方式（按场景公开）。
+- **管理后台**（单用户，仅密码登录）：宠物档案的录入与修改，含照片上传、出生日期、**性别（新建必填，创建后不可改）**、绝育 / 母猫怀孕状态、驱虫、疫苗、联系方式、走失标记、二维码下载；宠物列表支持**按姓名或 id 实时搜索**。疫苗 / 驱虫记录支持**扫描兽药追溯二维码快速录入**。
+- **站点设置**：可自定义**主题色、主页图片、主页标语、站点名称**，全站即时生效；页面标题统一为「页面名-站点名」，宠物页显示为「宠物名-站点名」。
 - **设置向导**：首次访问六步完成初始化（部署方式、后台路径、后台密码、存储位置、站点域名、可选的快速导入），完成后永久不可再访问。
 - **数据导入 / 导出**：一键导出 ZIP（数据 + 照片），或在新实例上导入还原。
 - **PWA**：可安装到桌面 / 主屏。
@@ -58,17 +59,18 @@ catinfo-lite/
 
 ## 架构要点
 
-- **共享业务规则**：`shared/` 只放纯函数，无副作用，时间以显式参数传入（便于测试）。有效期计算、驱虫 / 疫苗状态色块、姓名颜色、年龄推算等规则前后端复用同一份实现。
-- **存储抽象**：`server/src/storage/types.ts` 定义统一接口，`local.ts`（本地文件）与 `d1.ts`（Cloudflare D1）两套实现可互换，业务层不感知差异。
+- **共享业务规则**：`shared/` 只放纯函数，无副作用，时间以显式参数传入（便于测试）。有效期计算、驱虫 / 疫苗状态色块、姓名颜色、年龄推算、孕周推算等规则前后端复用同一份实现。
+- **存储抽象**：`server/src/storage/types.ts` 定义统一接口，`local.ts`（本地文件）与 `d1.ts`（Cloudflare D1）两套实现可互换，业务层不感知差异。宠物档案、站点设置（主题色 / 站点名 / 标语）与主页图片均经此抽象持久化。
 - **双运行时**：`server/src/worker.ts`（Workers）与 `server/src/node.ts`（Node）各自只负责入口装配与静态托管，API 逻辑集中在 `server/src/app.ts`，通过 `createApp(deps)` 工厂注入存储与配置。
 - **会话**：无状态令牌 `base64url(payload).base64url(HMAC-SHA256(payload, secret))`，签名密钥由密码哈希派生——改密码即失效所有旧令牌。全程使用 WebCrypto，Workers 与 Node 22 通用。
 - **密码哈希**：可插拔算法，服务器用 bcrypt，serverless 用 PBKDF2-HMAC-SHA256（Workers Free 每次调用 CPU 上限 10ms，bcryptjs 会持续触发 Error 1102）。哈希串自带算法前缀，验证时按前缀自动识别，两种可并存。
+- **主题色**：站点设置里的主题色写入 CSS 变量 `--brand` / `--brand-deep` / `--brand-rgb` 全站生效，并同步 `<meta name="theme-color">`。
 
 ## API 约定
 
 - 业务 API 挂在 `/api/...`；非 `/api` 请求交给 SPA。
 - 统一错误格式 `{ error: { code, message } }`；所有响应带 `Cache-Control: no-store`。
-- 后台接口（`/api/admin/pets*`）需 `Authorization: Bearer <token>`，令牌由 `POST /api/admin/login` 签发，默认有效期 12 小时。
+- 后台接口（`/api/admin/pets*`、`/api/admin/settings*`）需 `Authorization: Bearer <token>`，令牌由 `POST /api/admin/login` 签发，默认有效期 12 小时。
 
 <details>
 <summary>接口清单</summary>
@@ -88,24 +90,31 @@ catinfo-lite/
 | POST | `/api/admin/login` | 登录，签发令牌 |
 | GET | `/api/admin/pets` | 宠物列表（id 升序） |
 | GET | `/api/admin/pets/:id` | 宠物完整数据（含未公开联系方式） |
-| POST | `/api/admin/pets` | 新建宠物 |
-| PATCH | `/api/admin/pets/:id` | 改名（物种、id 不可改） |
+| POST | `/api/admin/pets` | 新建宠物（物种、性别必填） |
+| PATCH | `/api/admin/pets/:id` | 改名（物种、性别、id 不可改） |
 | DELETE | `/api/admin/pets/:id` | 删除宠物（级联清理照片） |
 | PUT | `/api/admin/pets/:id/photo` | 上传照片（3:4，jpg/png，≤5MB） |
 | PUT | `/api/admin/pets/:id/birth` | 出生日期 |
 | PUT | `/api/admin/pets/:id/neuter` | 绝育信息 |
+| PUT | `/api/admin/pets/:id/reproduction` | 母猫怀孕 / 绝育状态（仅母猫） |
 | PUT | `/api/admin/pets/:id/deworming` | 驱虫记录（内驱 / 外驱各一条） |
 | PUT | `/api/admin/pets/:id/vaccinations` | 疫苗记录（狂犬 / 猫三联各最多 4 条） |
 | PUT | `/api/admin/pets/:id/contact` | 联系方式与公开设置 |
 | POST | `/api/admin/pets/:id/lost` | 标记走失 |
 | DELETE | `/api/admin/pets/:id/lost` | 取消走失 |
 | GET | `/api/admin/pets/:id/qr` | 二维码 PNG |
+| GET | `/api/admin/settings` | 读取站点设置 |
+| PUT | `/api/admin/settings` | 更新站点设置（站点名 / 主题色 / 标语） |
+| PUT | `/api/admin/settings/home-image` | 上传主页图片（jpg/png，≤5MB） |
+| DELETE | `/api/admin/settings/home-image` | 移除主页图片 |
 
 **公开**
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/public/meta` | 前端引导所需元信息（不含秘密） |
+| GET | `/api/public/settings` | 站点设置（主题色 / 站点名 / 标语 / 是否有主页图片） |
+| GET | `/api/public/site/home-image` | 主页图片（未设置时 404，前端回退默认展示） |
 | GET | `/api/public/pets/:id` | 宠物主页数据（联系方式按场景过滤） |
 | GET | `/api/public/pets/:id/photo` | 宠物照片 |
 
@@ -114,7 +123,22 @@ catinfo-lite/
 ## 业务规则速查
 
 ### id 规则
-3 位纯数字，不足补前导 0；`000` 为保留 id（不分配、随机时跳过）。新建时校验格式有效、非保留、不重复；访客输入接受 1~3 位数字并左补 0。
+3 位纯数字，不足补前导 0；`000` 为保留 id（不分配、随机时跳过）。新建时校验格式有效、非保留、不重复；访客输入接受 1~3 位数字并左补 0。首页输入 `000` 会触发后台访问路径弹窗，不发起宠物查询。
+
+### 性别
+`male`（公 / ♂）/ `female`（母 / ♀）。新建时**必填**，创建后不可修改。访客主页在姓名与年龄之间以 ♂（蓝）/ ♀（粉）显示性别标识。
+
+### 母猫怀孕 / 绝育状态
+仅母猫可设置（`PUT /api/admin/pets/:id/reproduction`），默认为「不明」。四种状态：
+
+| 状态 | 说明 |
+| --- | --- |
+| `sterilized` 已绝育 | 需填写绝育年月与绝育医院 |
+| `intact` 未绝育 | 可记录生育次数（支持「推测」） |
+| `pregnant` 怀孕 | 记录怀孕日期（YYYY-MM-DD，支持「推测」），自动推算孕周 |
+| `unknown` 不明 | 默认值 |
+
+孕周按怀孕日期到当前日期的自然日差计算，展示为「孕 N 周 M 天」/「孕 N 周」/「孕 N 天」。
 
 ### 姓名颜色
 优先级：**红**（走失） > **金** > **绿** > 默认黑。
@@ -148,8 +172,20 @@ catinfo-lite/
 | 无狂犬记录，且三联接种中或完成后 6 个自然月内 | 绿 | 正在按顺序接受免疫 |
 | 其余 | 红 | 无狂犬疫苗接种信息 |
 
-### 药品信息
+### 药品信息与扫码录入
 每条驱虫 / 疫苗接种记录都包含一份药品信息：药品名、商品名（可选）、生产企业、**兽药追溯码**、兽药批号，以及有效期。
+
+录入时可用摄像头扫描或上传图片解析**兽药产品追溯二维码**，自动回填追溯码、药品名、兽药批号、生产企业四项。二维码中可能带出的**企业联系方式不录入、也不在宠物主页展示**——手动录入同样只有上述四项。
+
+### 站点设置
+后台「站点设置」可自定义外观，均有服务端校验：
+
+| 项 | 规则 |
+| --- | --- |
+| 主题色 | `#rrggbb` 格式；写入 CSS 变量并同步 `theme-color` |
+| 站点名称 | 默认 `catinfo lite`，≤ 40 字 |
+| 主页标语 | 默认「每只毛孩子都有一张专属身份证」，≤ 30 字；留空回退默认文案 |
+| 主页图片 | jpg / png，≤ 5MB；经 `/api/public/site/home-image` 公开访问，可预览与移除 |
 
 ### 有效期与两周过渡期
 接种 / 驱虫日期 + 有效期 → 到期日；月按自然月、年按 12 个月、日按天。**过期后两周内仍按有效处理**（第 14 天仍有效，第 15 天起失效）——色块判定同样适用。
