@@ -150,8 +150,8 @@ describe('reproduction · 母猫怀孕状态', () => {
   });
 });
 
-describe('drug · manufacturerContact 透传', () => {
-  it('保存驱虫药品时透传企业联系方式，空白则不带', async () => {
+describe('drug · manufacturerContact 剥离', () => {
+  it('保存驱虫药品时服务端剥离企业联系方式', async () => {
     await createPet({ species: 'cat', name: 'a', id: '130', sex: 'male' });
     const base = { name: '药A', manufacturer: '厂A', drugCode: 'C1', batchNo: 'B1' };
     await jsonRequest(t.app, '/api/admin/pets/130/deworming', 'PUT', t.token, {
@@ -163,7 +163,7 @@ describe('drug · manufacturerContact 透传', () => {
     });
     let pet = await getPet('130');
     const internal = pet.deworming.find((r: any) => r.kind === 'internal');
-    expect(internal.drug.manufacturerContact).toBe('400-000-0000');
+    expect(JSON.stringify(internal.drug)).not.toContain('manufacturerContact');
 
     await jsonRequest(t.app, '/api/admin/pets/130/deworming', 'PUT', t.token, {
       external: {
@@ -174,6 +174,6 @@ describe('drug · manufacturerContact 透传', () => {
     });
     pet = await getPet('130');
     const external = pet.deworming.find((r: any) => r.kind === 'external');
-    expect(external.drug.manufacturerContact).toBeUndefined();
+    expect(JSON.stringify(external.drug)).not.toContain('manufacturerContact');
   });
 });

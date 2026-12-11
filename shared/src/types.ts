@@ -32,8 +32,6 @@ export interface DrugInfo {
   drugCode: string;
   /** 兽药批号 */
   batchNo: string;
-  /** 企业联系方式（可选，扫描兽药追溯码时可能带出） */
-  manufacturerContact?: string;
 }
 
 /** 绝育信息（§2.9）。 */

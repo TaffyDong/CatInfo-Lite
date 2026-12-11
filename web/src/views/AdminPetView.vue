@@ -79,7 +79,7 @@ const contact = reactive({
 const wechatDecodeErr = ref('');
 
 function emptyDrug() {
-  return { name: '', tradeName: '', manufacturer: '', drugCode: '', batchNo: '', manufacturerContact: '' };
+  return { name: '', tradeName: '', manufacturer: '', drugCode: '', batchNo: '' };
 }
 function emptyValidity(def: number, unit: 'month' | 'day' | 'year' = 'month') {
   return { value: def, unit: unit as 'month' | 'day' | 'year' };
@@ -279,7 +279,6 @@ interface ScanResult {
   name: string;
   batchNo: string;
   manufacturer: string;
-  manufacturerContact: string;
 }
 const scanOpen = ref(false);
 const scanTarget = ref<ScanTarget | null>(null);
@@ -355,7 +354,6 @@ function handleScanText(text: string) {
     name: segs[1],
     batchNo: segs[2],
     manufacturer: segs[3],
-    manufacturerContact: segs[4] ?? ''
   };
   stopCamera();
 }
@@ -413,7 +411,6 @@ function confirmScanFill() {
   drug.drugCode = r.drugCode;
   drug.batchNo = r.batchNo;
   drug.manufacturer = r.manufacturer;
-  drug.manufacturerContact = r.manufacturerContact;
   showToast('已按追溯码填入', 'success');
   closeScanner();
 }
@@ -889,7 +886,6 @@ async function saveContact() {
         <p>药品名：{{ scanResult.name }}</p>
         <p>兽药批号：{{ scanResult.batchNo }}</p>
         <p>生产企业：{{ scanResult.manufacturer }}</p>
-        <p>企业联系方式：{{ scanResult.manufacturerContact || '—' }}</p>
         <div class="row mt">
           <button class="ghost" @click="closeScanner">取消</button>
           <div class="spacer"></div>
