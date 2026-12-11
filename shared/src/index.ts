@@ -10,3 +10,4 @@ export * from './nameColor';
 export * from './deworming';
 export * from './vaccination';
 export * from './contact';
+export * from './pregnancy';

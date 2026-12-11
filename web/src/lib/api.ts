@@ -94,6 +94,8 @@ export const api = {
     request<{ pet: unknown }>(`/api/admin/pets/${id}/birth`, { method: 'PUT', body: put(b) }, true),
   setNeuter: (id: string, b: unknown) =>
     request<{ pet: unknown }>(`/api/admin/pets/${id}/neuter`, { method: 'PUT', body: put(b) }, true),
+  setReproduction: (id: string, b: unknown) =>
+    request<{ pet: unknown }>(`/api/admin/pets/${id}/reproduction`, { method: 'PUT', body: put(b) }, true),
   setDeworming: (id: string, b: unknown) =>
     request<{ pet: unknown }>(`/api/admin/pets/${id}/deworming`, { method: 'PUT', body: put(b) }, true),
   setVaccinations: (id: string, b: unknown) =>

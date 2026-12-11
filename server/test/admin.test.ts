@@ -15,7 +15,7 @@ beforeEach(async () => {
 });
 
 async function createPet(body: Record<string, unknown>): Promise<Response> {
-  return jsonRequest(t.app, '/api/admin/pets', 'POST', t.token, body);
+  return jsonRequest(t.app, '/api/admin/pets', 'POST', t.token, { sex: 'male', ...body });
 }
 
 async function uploadPhoto(id: string, base64: string, contentType = 'image/png'): Promise<Response> {

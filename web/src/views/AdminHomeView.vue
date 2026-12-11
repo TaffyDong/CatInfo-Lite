@@ -26,7 +26,7 @@ const filteredPets = computed(() => {
 
 // 新建
 const showNew = ref(false);
-const newPet = ref({ species: 'cat' as 'cat' | 'dog', name: '', id: '' });
+const newPet = ref({ species: 'cat' as 'cat' | 'dog', name: '', id: '', sex: '' as '' | 'male' | 'female' });
 const newErr = ref('');
 
 // 二维码弹窗
@@ -223,6 +223,10 @@ function metaAdminPath(): string {
 
 async function createPet() {
   newErr.value = '';
+  if (!newPet.value.sex) {
+    newErr.value = '请选择性别';
+    return;
+  }
   const rawId = newPet.value.id.trim();
   if (rawId !== '' && rawId.padStart(3, '0') === '000') {
     newErr.value = 'id 000 为系统保留，不可使用';
@@ -232,12 +236,13 @@ async function createPet() {
   try {
     const r = await api.createPet({
       species: newPet.value.species,
+      sex: newPet.value.sex,
       name: newPet.value.name.trim(),
       id: newPet.value.id.trim() || undefined
     });
     const pet = (r as { pet: { id: string } }).pet;
     showNew.value = false;
-    newPet.value = { species: 'cat', name: '', id: '' };
+    newPet.value = { species: 'cat', name: '', id: '', sex: '' };
     showToast('宠物已创建', 'success');
     gotoEdit(pet.id);
   } catch (e) {
@@ -365,6 +370,13 @@ function printQr() {
             <option value="cat">猫</option>
             <option value="dog">狗</option>
           </select>
+        </div>
+        <div class="field">
+          <label>性别（创建后不可改）</label>
+          <div class="row" style="gap: 20px">
+            <label class="row" style="gap: 4px"><input type="radio" value="male" v-model="newPet.sex" style="width: auto" /> 公 ♂</label>
+            <label class="row" style="gap: 4px"><input type="radio" value="female" v-model="newPet.sex" style="width: auto" /> 母 ♀</label>
+          </div>
         </div>
         <div class="field">
           <label>姓名</label>

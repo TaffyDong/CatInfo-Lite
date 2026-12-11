@@ -11,7 +11,7 @@ function rec(date: string, validity = { value: 1, unit: 'year' as const }) {
 
 beforeEach(async () => {
   t = await createTestApp();
-  await jsonRequest(t.app, '/api/admin/pets', 'POST', t.token, { species: 'cat', name: '苗苗', id: '001' });
+  await jsonRequest(t.app, '/api/admin/pets', 'POST', t.token, { species: 'cat', sex: 'male', name: '苗苗', id: '001' });
 });
 
 async function putVacc(body: unknown) {

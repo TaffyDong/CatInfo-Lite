@@ -9,6 +9,9 @@ import type { YearMonth } from './date';
 /** 物种：猫 / 狗（新建时选择，创建后不可修改，§4）。 */
 export type Species = 'cat' | 'dog';
 
+/** 性别：公 / 母（创建时必填、创建后不可修改）。 */
+export type Sex = 'male' | 'female';
+
 /** 出生日期：精确到月，可标记「推测」（§2.6.1）。 */
 export interface BirthDate {
   year: number;
@@ -29,6 +32,8 @@ export interface DrugInfo {
   drugCode: string;
   /** 兽药批号 */
   batchNo: string;
+  /** 企业联系方式（可选，扫描兽药追溯码时可能带出） */
+  manufacturerContact?: string;
 }
 
 /** 绝育信息（§2.9）。 */
@@ -38,6 +43,26 @@ export interface NeuteredInfo {
   date?: YearMonth;
   /** 绝育医院（仅已绝育时存在）。 */
   hospital?: string;
+}
+
+/** 母猫怀孕 / 绝育状态。 */
+export type PregnancyStatus = 'sterilized' | 'intact' | 'pregnant' | 'unknown';
+
+/** 母猫生殖信息（仅母猫使用，默认 status='unknown'）。 */
+export interface ReproductiveInfo {
+  status: PregnancyStatus;
+  /** status='sterilized'：绝育年月 */
+  neuterDate?: YearMonth;
+  /** status='sterilized'：绝育医院 */
+  neuterHospital?: string;
+  /** status='intact'：生育次数 */
+  birthCount?: number;
+  /** 生育次数为推算 */
+  birthCountEstimated?: boolean;
+  /** status='pregnant'：怀孕日期 YYYY-MM-DD */
+  pregnancyDate?: string;
+  /** 怀孕日期为推算 */
+  pregnancyDateEstimated?: boolean;
 }
 
 /** 走失状态（§2.7 / §2.8）。取消走失时清除 time / location。 */
@@ -73,10 +98,14 @@ export interface Pet {
   name: string;
   /** 物种（创建后不可修改）。 */
   species: Species;
+  /** 性别（创建时必填、创建后不可修改；老数据可能缺失，缺失则不展示符号）。 */
+  sex?: Sex;
   /** 出生日期（年 + 月 + 是否推测）。 */
   birth: BirthDate;
   /** 绝育信息。 */
   neutered: NeuteredInfo;
+  /** 母猫怀孕 / 绝育扩展信息（仅母猫使用，默认 status='unknown'）。 */
+  reproduction?: ReproductiveInfo;
   /** 走失状态。 */
   lost: LostStatus;
   /** 驱虫记录：内驱 / 外驱各保留最近一条（§2.10）。 */

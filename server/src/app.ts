@@ -31,7 +31,9 @@ import {
   type ContactChannel,
   type DewormingRecord,
   type Pet,
+  type ReproductiveInfo,
   type Settings,
+  type Sex,
   type StorageBackend,
   type TripleVersion,
   type VaccinationRecord,
@@ -153,7 +155,15 @@ function parseDrug(input: unknown) {
     fail(400, 'BAD_REQUEST', '药品信息缺少必填字段（药品名/生产企业/兽药追溯码/兽药批号）');
   }
   const tradeName = asString(d.tradeName);
-  return { name, manufacturer, drugCode, batchNo, ...(tradeName ? { tradeName } : {}) };
+  const manufacturerContact = asString(d.manufacturerContact)?.trim();
+  return {
+    name,
+    manufacturer,
+    drugCode,
+    batchNo,
+    ...(tradeName ? { tradeName } : {}),
+    ...(manufacturerContact ? { manufacturerContact } : {})
+  };
 }
 
 function parseDewormingRecord(input: unknown, kind: 'internal' | 'external'): DewormingRecord {
@@ -210,8 +220,10 @@ function buildPublicPet(pet: Pet, nowMs: number): Json {
     id: pet.id,
     name: pet.name,
     species: pet.species,
+    sex: pet.sex,
     birth: pet.birth,
     neutered: pet.neutered,
+    reproduction: pet.reproduction,
     lost: pet.lost?.isLost
       ? { isLost: true, lostAt: pet.lost.lostAt, lostLocation: pet.lost.lostLocation }
       : { isLost: false },
@@ -458,6 +470,11 @@ export function createApp(deps: AppDeps): Hono {
     const name = asString(body.name)?.trim();
     if (!name) fail(400, 'BAD_REQUEST', '宠物姓名不能为空');
 
+    const sex = body.sex;
+    if (sex !== 'male' && sex !== 'female') {
+      fail(400, 'BAD_REQUEST', '性别必须为 male 或 female');
+    }
+
     const existing = (await storage.listPets()).map((p) => p.id);
     let id: string;
     const rawId = asString(body.id)?.trim() ?? '';
@@ -478,8 +495,10 @@ export function createApp(deps: AppDeps): Hono {
       id,
       name,
       species,
+      sex,
       birth: { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, estimated: false },
       neutered: { neutered: false },
+      ...(sex === 'female' ? { reproduction: { status: 'unknown' as const } } : {}),
       lost: { isLost: false },
       status: 'draft',
       createdAt: isoTimestampFromMs(now()),
@@ -496,6 +515,9 @@ export function createApp(deps: AppDeps): Hono {
     const body = await readJson(c);
     if (body.species !== undefined && body.species !== pet.species) {
       fail(400, 'BAD_REQUEST', '物种创建后不可修改');
+    }
+    if (body.sex !== undefined && body.sex !== pet.sex) {
+      fail(400, 'BAD_REQUEST', '性别创建后不可修改');
     }
     if (body.id !== undefined && body.id !== pet.id) {
       fail(400, 'BAD_REQUEST', '宠物 id 不可修改');
@@ -597,6 +619,71 @@ export function createApp(deps: AppDeps): Hono {
     } else {
       pet.neutered = { neutered: false };
     }
+    const saved = await savePet(pet);
+    return jsonOk(c, { pet: saved });
+  });
+
+  // ---------- 管理：母猫怀孕 / 绝育扩展状态 ----------
+  app.put('/api/admin/pets/:id/reproduction', async (c) => {
+    const pet = await loadPet(c.req.param('id'));
+    if (pet.sex !== 'female') fail(400, 'BAD_REQUEST', '仅母猫支持设置怀孕状态');
+    const body = await readJson(c);
+    const status = body.status;
+    if (
+      status !== 'sterilized' &&
+      status !== 'intact' &&
+      status !== 'pregnant' &&
+      status !== 'unknown'
+    ) {
+      fail(400, 'BAD_REQUEST', '怀孕状态必须为 sterilized/intact/pregnant/unknown');
+    }
+
+    const info: ReproductiveInfo = { status };
+    if (status === 'sterilized') {
+      const nd = asObject(body.neuterDate);
+      const year = nd?.year;
+      const month = nd?.month;
+      if (
+        typeof year !== 'number' ||
+        !Number.isInteger(year) ||
+        typeof month !== 'number' ||
+        !Number.isInteger(month) ||
+        month < 1 ||
+        month > 12
+      ) {
+        fail(400, 'BAD_REQUEST', '已绝育时绝育时间必须包含合法的 year/month');
+      }
+      const hospital = asString(body.neuterHospital)?.trim();
+      if (!hospital) fail(400, 'BAD_REQUEST', '已绝育时绝育医院必填');
+      info.neuterDate = { year, month };
+      info.neuterHospital = hospital;
+      pet.neutered = { neutered: true, date: { year, month }, hospital };
+    } else if (status === 'intact') {
+      if (body.birthCount !== undefined && body.birthCount !== null) {
+        const birthCount = body.birthCount;
+        if (typeof birthCount !== 'number' || !Number.isInteger(birthCount) || birthCount < 0) {
+          fail(400, 'BAD_REQUEST', '生育次数必须为非负整数');
+        }
+        info.birthCount = birthCount;
+      }
+      if (body.birthCountEstimated !== undefined) {
+        info.birthCountEstimated = body.birthCountEstimated === true;
+      }
+      pet.neutered = { neutered: false };
+    } else if (status === 'pregnant') {
+      const pregnancyDate = asString(body.pregnancyDate);
+      if (!pregnancyDate || !isValidIsoDate(pregnancyDate)) {
+        fail(400, 'BAD_REQUEST', '怀孕日期必须为合法的 YYYY-MM-DD');
+      }
+      info.pregnancyDate = pregnancyDate;
+      if (body.pregnancyDateEstimated !== undefined) {
+        info.pregnancyDateEstimated = body.pregnancyDateEstimated === true;
+      }
+      pet.neutered = { neutered: false };
+    } else {
+      pet.neutered = { neutered: false };
+    }
+    pet.reproduction = info;
     const saved = await savePet(pet);
     return jsonOk(c, { pet: saved });
   });

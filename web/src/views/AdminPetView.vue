@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue';
+import { ref, reactive, computed, onMounted, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { validateDewormingValidity, validateVaccinationValidity } from '@catinfo/shared';
+import { validateDewormingValidity, validateVaccinationValidity, computeGestation } from '@catinfo/shared';
 import type { DewormingRecord, VaccinationRecord } from '@catinfo/shared';
 import { api } from '../lib/api';
 import { cropToThreeFour } from '../lib/util';
@@ -39,6 +39,29 @@ const photoPreview = ref('');
 const birth = reactive({ year: 2020, month: 1, estimated: false });
 const neuter = reactive({ neutered: false, year: 2020, month: 1, hospital: '' });
 
+const reproduction = reactive({
+  status: 'unknown' as 'sterilized' | 'intact' | 'pregnant' | 'unknown',
+  year: 2020,
+  month: 1,
+  hospital: '',
+  birthCount: '' as number | '',
+  birthCountEstimated: false,
+  pregnancyDate: '',
+  pregnancyDateEstimated: false
+});
+
+const isFemalePet = computed(() => pet.value?.species === 'cat' && pet.value?.sex === 'female');
+const gestationPreview = computed(() => {
+  if (reproduction.status === 'pregnant' && reproduction.pregnancyDate) {
+    try {
+      return computeGestation(reproduction.pregnancyDate, new Date().toISOString().slice(0, 10)).text;
+    } catch {
+      return '';
+    }
+  }
+  return '';
+});
+
 const dewInternal = reactive(emptyDew('internal'));
 const dewExternal = reactive(emptyDew('external'));
 
@@ -56,7 +79,7 @@ const contact = reactive({
 const wechatDecodeErr = ref('');
 
 function emptyDrug() {
-  return { name: '', tradeName: '', manufacturer: '', drugCode: '', batchNo: '' };
+  return { name: '', tradeName: '', manufacturer: '', drugCode: '', batchNo: '', manufacturerContact: '' };
 }
 function emptyValidity(def: number, unit: 'month' | 'day' | 'year' = 'month') {
   return { value: def, unit: unit as 'month' | 'day' | 'year' };
@@ -136,6 +159,19 @@ function initForms() {
     neuter.month = p.neutered.date?.month ?? 1;
     neuter.hospital = p.neutered.hospital ?? '';
   }
+  const rp = p.reproduction;
+  if (rp) {
+    reproduction.status = rp.status;
+    if (rp.neuterDate) {
+      reproduction.year = rp.neuterDate.year;
+      reproduction.month = rp.neuterDate.month;
+    }
+    reproduction.hospital = rp.neuterHospital ?? '';
+    reproduction.birthCount = rp.birthCount ?? '';
+    reproduction.birthCountEstimated = !!rp.birthCountEstimated;
+    reproduction.pregnancyDate = rp.pregnancyDate ?? '';
+    reproduction.pregnancyDateEstimated = !!rp.pregnancyDateEstimated;
+  }
   const c = p.contact;
   if (c) {
     contact.phone = c.phone?.value ?? '';
@@ -207,6 +243,187 @@ async function saveNeuter() {
   } catch (e) {
     showToast((e as Error).message, 'error');
   }
+}
+
+// ---- 母猫怀孕状态 ----
+async function saveReproduction() {
+  err.value = '';
+  const status = reproduction.status;
+  const body: any = { status };
+  if (status === 'sterilized') {
+    body.neuterDate = { year: Number(reproduction.year), month: Number(reproduction.month) };
+    body.neuterHospital = reproduction.hospital;
+  } else if (status === 'intact') {
+    if (reproduction.birthCount !== '' && reproduction.birthCount !== null && reproduction.birthCount !== undefined) {
+      body.birthCount = Number(reproduction.birthCount);
+    }
+    body.birthCountEstimated = !!reproduction.birthCountEstimated;
+  } else if (status === 'pregnant') {
+    body.pregnancyDate = reproduction.pregnancyDate;
+    body.pregnancyDateEstimated = !!reproduction.pregnancyDateEstimated;
+  }
+  try {
+    await api.setReproduction(id, body);
+    await reload();
+    initForms();
+    showToast('怀孕状态已保存', 'success');
+  } catch (e) {
+    showToast((e as Error).message, 'error');
+  }
+}
+
+// ---- 兽药追溯二维码快速录入 ----
+type ScanTarget = 'dewInternal' | 'dewExternal' | 'vacTriple' | 'vacRabies';
+interface ScanResult {
+  drugCode: string;
+  name: string;
+  batchNo: string;
+  manufacturer: string;
+  manufacturerContact: string;
+}
+const scanOpen = ref(false);
+const scanTarget = ref<ScanTarget | null>(null);
+const scanErr = ref('');
+const scanResult = ref<ScanResult | null>(null);
+const scanVideo = ref<HTMLVideoElement | null>(null);
+let scanStream: MediaStream | null = null;
+let scanRaf = 0;
+
+function openScanner(target: ScanTarget) {
+  if (!window.confirm('通过扫描兽药产品追溯二维码录入？扫描结果将按分类自动填入本栏药品信息。')) return;
+  scanTarget.value = target;
+  scanErr.value = '';
+  scanResult.value = null;
+  scanOpen.value = true;
+  nextTick(() => startCamera());
+}
+
+function stopCamera() {
+  if (scanRaf) {
+    cancelAnimationFrame(scanRaf);
+    scanRaf = 0;
+  }
+  if (scanStream) {
+    scanStream.getTracks().forEach((t) => t.stop());
+    scanStream = null;
+  }
+  if (scanVideo.value) scanVideo.value.srcObject = null;
+}
+
+async function startCamera() {
+  try {
+    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    if (scanVideo.value) {
+      scanVideo.value.srcObject = scanStream;
+      await scanVideo.value.play();
+      scanRaf = requestAnimationFrame(scanTick);
+    }
+  } catch {
+    scanErr.value = '无法打开摄像头，请改用「上传图片识别」';
+  }
+}
+
+function scanTick() {
+  const video = scanVideo.value;
+  if (video && video.readyState >= 2 && video.videoWidth > 0) {
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const code = jsQR(imageData.data, canvas.width, canvas.height);
+      if (code && code.data) {
+        handleScanText(code.data);
+        return;
+      }
+    }
+  }
+  scanRaf = requestAnimationFrame(scanTick);
+}
+
+function handleScanText(text: string) {
+  const segs = text.split(/[，,]/).map((s) => s.trim());
+  if (segs.length < 4) {
+    scanErr.value = '二维码内容格式不正确，请重试';
+    stopCamera();
+    return;
+  }
+  scanResult.value = {
+    drugCode: segs[0],
+    name: segs[1],
+    batchNo: segs[2],
+    manufacturer: segs[3],
+    manufacturerContact: segs[4] ?? ''
+  };
+  stopCamera();
+}
+
+async function onScanUpload(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+  scanErr.value = '';
+  try {
+    const dataUrl = await new Promise<string>((res, rej) => {
+      const rd = new FileReader();
+      rd.onload = () => res(String(rd.result));
+      rd.onerror = () => rej(new Error('读取图片失败'));
+      rd.readAsDataURL(file);
+    });
+    const img = await new Promise<HTMLImageElement>((res, rej) => {
+      const im = new Image();
+      im.onload = () => res(im);
+      im.onerror = () => rej(new Error('图片加载失败'));
+      im.src = dataUrl;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(img, 0, 0);
+    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const code = jsQR(imageData.data, canvas.width, canvas.height);
+    if (!code || !code.data) {
+      scanErr.value = '未能识别二维码，请重试或更换图片';
+    } else {
+      handleScanText(code.data);
+    }
+  } catch {
+    scanErr.value = '图片识别失败，请重试';
+  } finally {
+    input.value = '';
+  }
+}
+
+function confirmScanFill() {
+  const r = scanResult.value;
+  const target = scanTarget.value;
+  if (!r || !target) return;
+  const map: Record<ScanTarget, any> = {
+    dewInternal: dewInternal.drug,
+    dewExternal: dewExternal.drug,
+    vacTriple: vacTriple.drug,
+    vacRabies: vacRabies.drug
+  };
+  const drug = map[target];
+  drug.name = r.name;
+  drug.drugCode = r.drugCode;
+  drug.batchNo = r.batchNo;
+  drug.manufacturer = r.manufacturer;
+  drug.manufacturerContact = r.manufacturerContact;
+  showToast('已按追溯码填入', 'success');
+  closeScanner();
+}
+
+function closeScanner() {
+  stopCamera();
+  scanOpen.value = false;
+  scanTarget.value = null;
+  scanResult.value = null;
+  scanErr.value = '';
 }
 
 function dewToRecord(f: any): DewormingRecord {
@@ -428,28 +645,62 @@ async function saveContact() {
       <button class="mt" @click="saveBirth">保存出生日期</button>
     </div>
 
-    <!-- 绝育 -->
+    <!-- 绝育 / 怀孕 -->
     <div class="card">
-      <h3 class="sec">绝育</h3>
-      <div class="row mt" style="gap: 16px">
-        <label class="row" style="gap: 4px"><input type="radio" :value="false" v-model="neuter.neutered" style="width: auto" /> 未绝育</label>
-        <label class="row" style="gap: 4px"><input type="radio" :value="true" v-model="neuter.neutered" style="width: auto" /> 已绝育</label>
-      </div>
-      <template v-if="neuter.neutered">
-        <div class="row wrap mt">
-          <input v-model.number="neuter.year" type="number" placeholder="年" style="width: 100px" />
-          <select v-model.number="neuter.month" style="width: 100px">
-            <option v-for="m in 12" :key="m" :value="m">{{ m }} 月</option>
-          </select>
+      <h3 class="sec">{{ isFemalePet ? '怀孕状态' : '绝育' }}</h3>
+      <template v-if="isFemalePet">
+        <div class="row mt wrap" style="gap: 16px">
+          <label class="row" style="gap: 4px"><input type="radio" value="sterilized" v-model="reproduction.status" style="width: auto" /> 已绝育</label>
+          <label class="row" style="gap: 4px"><input type="radio" value="intact" v-model="reproduction.status" style="width: auto" /> 未绝育</label>
+          <label class="row" style="gap: 4px"><input type="radio" value="pregnant" v-model="reproduction.status" style="width: auto" /> 怀孕</label>
+          <label class="row" style="gap: 4px"><input type="radio" value="unknown" v-model="reproduction.status" style="width: auto" /> 不明</label>
         </div>
-        <input v-model="neuter.hospital" class="mt" placeholder="绝育医院" />
+        <template v-if="reproduction.status === 'sterilized'">
+          <div class="row wrap mt">
+            <input v-model.number="reproduction.year" type="number" placeholder="年" style="width: 100px" />
+            <select v-model.number="reproduction.month" style="width: 100px">
+              <option v-for="m in 12" :key="m" :value="m">{{ m }} 月</option>
+            </select>
+          </div>
+          <input v-model="reproduction.hospital" class="mt" placeholder="绝育医院" />
+        </template>
+        <template v-else-if="reproduction.status === 'intact'">
+          <div class="row mt" style="gap: 10px; align-items: center">
+            <input v-model.number="reproduction.birthCount" type="number" min="0" placeholder="生育次数" style="width: 120px" />
+            <label class="row" style="gap: 4px"><input type="checkbox" v-model="reproduction.birthCountEstimated" style="width: auto" /> 推测</label>
+          </div>
+        </template>
+        <template v-else-if="reproduction.status === 'pregnant'">
+          <div class="field mt"><label>怀孕日期（精确到日）</label><input v-model="reproduction.pregnancyDate" type="date" /></div>
+          <label class="row" style="gap: 4px"><input type="checkbox" v-model="reproduction.pregnancyDateEstimated" style="width: auto" /> 推测</label>
+          <p v-if="gestationPreview" class="muted mt">孕周：{{ gestationPreview }}</p>
+        </template>
+        <button class="mt" @click="saveReproduction">保存怀孕状态</button>
       </template>
-      <button class="mt" @click="saveNeuter">保存绝育信息</button>
+      <template v-else>
+        <div class="row mt" style="gap: 16px">
+          <label class="row" style="gap: 4px"><input type="radio" :value="false" v-model="neuter.neutered" style="width: auto" /> 未绝育</label>
+          <label class="row" style="gap: 4px"><input type="radio" :value="true" v-model="neuter.neutered" style="width: auto" /> 已绝育</label>
+        </div>
+        <template v-if="neuter.neutered">
+          <div class="row wrap mt">
+            <input v-model.number="neuter.year" type="number" placeholder="年" style="width: 100px" />
+            <select v-model.number="neuter.month" style="width: 100px">
+              <option v-for="m in 12" :key="m" :value="m">{{ m }} 月</option>
+            </select>
+          </div>
+          <input v-model="neuter.hospital" class="mt" placeholder="绝育医院" />
+        </template>
+        <button class="mt" @click="saveNeuter">保存绝育信息</button>
+      </template>
     </div>
 
     <!-- 驱虫（内） -->
     <div class="card">
-      <h3 class="sec">内驱</h3>
+      <div class="row" style="justify-content: space-between; align-items: center">
+        <h3 class="sec">内驱</h3>
+        <button class="small ghost" @click="openScanner('dewInternal')">📷 扫码录入</button>
+      </div>
       <label class="row mt" style="gap: 6px"><input type="checkbox" v-model="dewInternal.combo" style="width: auto" /> 内外同驱（本条同时视为一次外驱）</label>
       <div class="field mt"><label>驱虫时间（精确到日）</label><input v-model="dewInternal.date" type="date" /></div>
       <div class="grid2 mt">
@@ -480,7 +731,10 @@ async function saveContact() {
 
     <!-- 驱虫（外） -->
     <div class="card">
-      <h3 class="sec">外驱</h3>
+      <div class="row" style="justify-content: space-between; align-items: center">
+        <h3 class="sec">外驱</h3>
+        <button class="small ghost" @click="openScanner('dewExternal')">📷 扫码录入</button>
+      </div>
       <div class="field mt"><label>驱虫时间（精确到日）</label><input v-model="dewExternal.date" type="date" /></div>
       <div class="grid2 mt">
         <input v-model="dewExternal.drug.name" placeholder="药品名" />
@@ -513,7 +767,10 @@ async function saveContact() {
 
     <!-- 疫苗：猫三联（仅猫） -->
     <div class="card" v-if="pet.species === 'cat'">
-      <h3 class="sec">猫三联疫苗</h3>
+      <div class="row" style="justify-content: space-between; align-items: center">
+        <h3 class="sec">猫三联疫苗</h3>
+        <button class="small ghost" @click="openScanner('vacTriple')">📷 扫码录入</button>
+      </div>
       <p class="muted">当前进度：{{ pet.vaccinations?.triple ? '已完成 ' + pet.vaccinations.triple.cumulativeDoses + ' 针' : '未开始' }}
         <span v-if="vacTripleVersion">（{{ vacTripleVersion }} 针版本）</span>
       </p>
@@ -552,7 +809,10 @@ async function saveContact() {
 
     <!-- 狂犬 -->
     <div class="card">
-      <h3 class="sec">狂犬疫苗</h3>
+      <div class="row" style="justify-content: space-between; align-items: center">
+        <h3 class="sec">狂犬疫苗</h3>
+        <button class="small ghost" @click="openScanner('vacRabies')">📷 扫码录入</button>
+      </div>
       <div class="field mt"><label>接种日期（精确到日）</label><input v-model="vacRabies.date" type="date" /></div>
       <div class="grid2 mt">
         <input v-model="vacRabies.drug.name" placeholder="药品名" />
@@ -601,6 +861,41 @@ async function saveContact() {
         <label class="center"><input type="checkbox" v-model="contact.lost.wechat" /></label>
       </div>
       <button class="mt" @click="saveContact">保存联系方式</button>
+    </div>
+
+    <!-- 扫码录入弹窗 -->
+    <div v-if="scanOpen && !scanResult" class="overlay" @click.self="closeScanner">
+      <div class="modal col">
+        <h3>扫码录入</h3>
+        <video ref="scanVideo" autoplay playsinline muted style="width: 100%; max-height: 320px; background: #000; border-radius: 8px"></video>
+        <p v-if="scanErr" style="color: var(--red)">{{ scanErr }}</p>
+        <p class="muted">将兽药追溯二维码置于取景框内，识别后自动解析。</p>
+        <label class="mt upload">
+          上传图片识别（无摄像头时可用）
+          <input type="file" accept="image/*" @change="onScanUpload" />
+        </label>
+        <div class="row mt">
+          <div class="spacer"></div>
+          <button class="ghost" @click="closeScanner">取消</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 扫描结果确认 -->
+    <div v-if="scanResult" class="overlay" @click.self="closeScanner">
+      <div class="modal col">
+        <h3>扫描结果</h3>
+        <p class="mt">兽药追溯码：{{ scanResult.drugCode }}</p>
+        <p>药品名：{{ scanResult.name }}</p>
+        <p>兽药批号：{{ scanResult.batchNo }}</p>
+        <p>生产企业：{{ scanResult.manufacturer }}</p>
+        <p>企业联系方式：{{ scanResult.manufacturerContact || '—' }}</p>
+        <div class="row mt">
+          <button class="ghost" @click="closeScanner">取消</button>
+          <div class="spacer"></div>
+          <button @click="confirmScanFill">确认填入</button>
+        </div>
+      </div>
     </div>
   </div>
   <div v-else class="page center" style="padding: 60px 20px">

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { getLatestInternalRecord, getLatestExternalRecord, computeTripleProgress, isInEffect } from '@catinfo/shared';
-import type { DewormingRecord, VaccinationRecord, CatTripleInfo } from '@catinfo/shared';
+import { getLatestInternalRecord, getLatestExternalRecord, computeTripleProgress, computeGestation, isInEffect } from '@catinfo/shared';
+import type { DewormingRecord, VaccinationRecord, CatTripleInfo, ReproductiveInfo } from '@catinfo/shared';
 import { api } from '../lib/api';
 import { ageText } from '../lib/util';
 import { site } from '../lib/site';
@@ -58,6 +58,19 @@ const dewStatus = computed(() => pet.value?.derived?.dewormingStatus ?? { color:
 const vacStatus = computed(() => pet.value?.derived?.vaccinationStatus ?? { color: 'white', text: '' });
 const nameColor = computed(() => pet.value?.derived?.nameColor ?? 'default');
 const isCat = computed(() => pet.value?.species === 'cat');
+const isFemale = computed(() => pet.value?.sex === 'female');
+const repro = computed<ReproductiveInfo | undefined>(() => pet.value?.reproduction);
+const gestationText = computed(() => {
+  const r = repro.value;
+  if (r?.status === 'pregnant' && r.pregnancyDate) {
+    try {
+      return computeGestation(r.pregnancyDate, nowIso).text;
+    } catch {
+      return '';
+    }
+  }
+  return '';
+});
 const triple = computed<CatTripleInfo | undefined>(() => pet.value?.vaccinations?.triple);
 const tripleProgress = computed(() => (triple.value ? computeTripleProgress(triple.value) : null));
 
@@ -117,22 +130,44 @@ function copyQQ(v: string) {
       <!-- 2. 姓名 + 年龄 -->
       <div class="name-row">
         <h1 class="name" :class="nameColor">{{ pet.name }}</h1>
+        <span v-if="pet.sex" class="sex" :class="pet.sex">{{ pet.sex === 'male' ? '♂' : '♀' }}</span>
         <span class="age">
           {{ ageText(pet.birth) }}
           <span v-if="pet.birth?.estimated" class="muted">（推测）</span>
         </span>
       </div>
 
-      <!-- 3. 绝育 -->
+      <!-- 3. 绝育 / 怀孕 -->
       <div class="card">
-        <h3 class="sec-title">绝育情况</h3>
-        <template v-if="pet.neutered?.neutered">
-          <p>已绝育</p>
-          <p class="muted">时间：{{ pet.neutered.date ? pet.neutered.date.year + ' 年 ' + pet.neutered.date.month + ' 月' : '' }}</p>
-          <p class="muted">医院：{{ pet.neutered.hospital || '—' }}</p>
+        <h3 class="sec-title">{{ isFemale ? '绝育 / 怀孕情况' : '绝育情况' }}</h3>
+        <template v-if="isFemale">
+          <template v-if="repro?.status === 'sterilized'">
+            <p>已绝育</p>
+            <p class="muted">时间：{{ repro.neuterDate ? repro.neuterDate.year + ' 年 ' + repro.neuterDate.month + ' 月' : '' }}</p>
+            <p class="muted">医院：{{ repro.neuterHospital || '—' }}</p>
+          </template>
+          <template v-else-if="repro?.status === 'intact'">
+            <p>未绝育</p>
+            <p v-if="repro.birthCount !== undefined" class="muted">生育次数：{{ repro.birthCount }} 次<span v-if="repro.birthCountEstimated">（推测）</span></p>
+          </template>
+          <template v-else-if="repro?.status === 'pregnant'">
+            <p>怀孕</p>
+            <p class="muted">怀孕日期：{{ repro.pregnancyDate }}<span v-if="repro.pregnancyDateEstimated">（推测）</span></p>
+            <p class="muted">孕周：{{ gestationText }}</p>
+          </template>
+          <template v-else>
+            <p>怀孕情况不明</p>
+          </template>
         </template>
         <template v-else>
-          <p>未绝育</p>
+          <template v-if="pet.neutered?.neutered">
+            <p>已绝育</p>
+            <p class="muted">时间：{{ pet.neutered.date ? pet.neutered.date.year + ' 年 ' + pet.neutered.date.month + ' 月' : '' }}</p>
+            <p class="muted">医院：{{ pet.neutered.hospital || '—' }}</p>
+          </template>
+          <template v-else>
+            <p>未绝育</p>
+          </template>
         </template>
       </div>
 
@@ -161,6 +196,7 @@ function copyQQ(v: string) {
             <p class="muted">接种时间：{{ latestTriple.date }}</p>
             <p class="muted" v-if="latestTriple.drug.tradeName">商品名：{{ latestTriple.drug.tradeName }}</p>
             <p class="muted">生产企业：{{ latestTriple.drug.manufacturer }}</p>
+            <p class="muted" v-if="latestTriple.drug.manufacturerContact">企业联系方式：{{ latestTriple.drug.manufacturerContact }}</p>
             <p class="muted">兽药追溯码：{{ latestTriple.drug.drugCode }}</p>
             <p class="muted">兽药批号：{{ latestTriple.drug.batchNo }}</p>
             <p class="muted">有效期：{{ validityText(latestTriple.validity) }}</p>
@@ -178,6 +214,7 @@ function copyQQ(v: string) {
             <p class="muted">接种时间：{{ latestRabies.date }}</p>
             <p class="muted" v-if="latestRabies.drug.tradeName">商品名：{{ latestRabies.drug.tradeName }}</p>
             <p class="muted">生产企业：{{ latestRabies.drug.manufacturer }}</p>
+            <p class="muted" v-if="latestRabies.drug.manufacturerContact">企业联系方式：{{ latestRabies.drug.manufacturerContact }}</p>
             <p class="muted">兽药追溯码：{{ latestRabies.drug.drugCode }}</p>
             <p class="muted">兽药批号：{{ latestRabies.drug.batchNo }}</p>
             <p class="muted">有效期：{{ validityText(latestRabies.validity) }}</p>
@@ -208,6 +245,7 @@ function copyQQ(v: string) {
             <p class="muted">驱虫时间：{{ internal.date }}</p>
             <p class="muted" v-if="internal.drug.tradeName">商品名：{{ internal.drug.tradeName }}</p>
             <p class="muted">生产企业：{{ internal.drug.manufacturer }}</p>
+            <p class="muted" v-if="internal.drug.manufacturerContact">企业联系方式：{{ internal.drug.manufacturerContact }}</p>
             <p class="muted">兽药追溯码：{{ internal.drug.drugCode }}</p>
             <p class="muted">兽药批号：{{ internal.drug.batchNo }}</p>
             <p class="muted">有效期：{{ validityText(internal.validity) }}</p>
@@ -226,6 +264,7 @@ function copyQQ(v: string) {
             <p class="muted">驱虫时间：{{ external.date }}</p>
             <p class="muted" v-if="external.drug.tradeName">商品名：{{ external.drug.tradeName }}</p>
             <p class="muted">生产企业：{{ external.drug.manufacturer }}</p>
+            <p class="muted" v-if="external.drug.manufacturerContact">企业联系方式：{{ external.drug.manufacturerContact }}</p>
             <p class="muted">兽药追溯码：{{ external.drug.drugCode }}</p>
             <p class="muted">兽药批号：{{ external.drug.batchNo }}</p>
             <p class="muted">有效期：{{ validityText(external.validity) }}</p>
@@ -320,6 +359,16 @@ function copyQQ(v: string) {
 .age {
   color: var(--muted);
   font-size: 15px;
+}
+.sex {
+  font-size: 18px;
+  font-weight: 600;
+}
+.sex.male {
+  color: #2a7bd6;
+}
+.sex.female {
+  color: #e05fa0;
 }
 .page :deep(.card) {
   margin: 12px 16px;
