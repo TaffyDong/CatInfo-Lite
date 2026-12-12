@@ -127,3 +127,51 @@ describe('deworming: 只取最近一条', () => {
     expect(getLatestExternalRecord([])).toBeUndefined();
   });
 });
+
+describe('deworming: 猫未达年龄绿色豁免', () => {
+  const NOW_YM = NOW; // 2024-07-01
+
+  it('猫 + 2 月龄 + 无驱虫记录 → 绿「未达到驱虫药耐受年龄」', () => {
+    const s = computeDewormingStatus([], NOW_YM, {
+      species: 'cat',
+      birth: { year: 2024, month: 5 }
+    });
+    expect(s).toMatchObject({ color: 'green', text: '未达到驱虫药耐受年龄' });
+  });
+
+  it('猫 + 3 月龄 + 无驱虫记录 → 绿「未达到驱虫药耐受年龄」（恰好 3 个月豁免）', () => {
+    const s = computeDewormingStatus([], NOW_YM, {
+      species: 'cat',
+      birth: { year: 2024, month: 4 }
+    });
+    expect(s).toMatchObject({ color: 'green', text: '未达到驱虫药耐受年龄' });
+  });
+
+  it('猫 + 4 月龄 + 无驱虫记录 → 红「无驱虫信息」（超过 3 个月不豁免）', () => {
+    const s = computeDewormingStatus([], NOW_YM, {
+      species: 'cat',
+      birth: { year: 2024, month: 3 }
+    });
+    expect(s).toMatchObject({ color: 'red', text: '无驱虫信息' });
+  });
+
+  it('猫 + 2 月龄 + 一条已过期驱虫记录 → 白「驱虫信息过期」（有记录不豁免）', () => {
+    const s = computeDewormingStatus([rec('internal', '2020-01-01', expiredV)], NOW_YM, {
+      species: 'cat',
+      birth: { year: 2024, month: 5 }
+    });
+    expect(s).toMatchObject({ color: 'white', text: '驱虫信息过期' });
+  });
+
+  it('狗 + 2 月龄 + 无驱虫记录 → 红「无驱虫信息」（狗不豁免）', () => {
+    const s = computeDewormingStatus([], NOW_YM, {
+      species: 'dog',
+      birth: { year: 2024, month: 5 }
+    });
+    expect(s).toMatchObject({ color: 'red', text: '无驱虫信息' });
+  });
+
+  it('不传年龄/物种参数时行为与改动前一致 → 红「无驱虫信息」', () => {
+    expect(computeDewormingStatus([], NOW_YM)).toMatchObject({ color: 'red', text: '无驱虫信息' });
+  });
+});

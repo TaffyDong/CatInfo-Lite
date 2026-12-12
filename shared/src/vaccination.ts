@@ -4,9 +4,10 @@
  * - 三联进度按累计已接种针数判定，不因"仅保留最近 4 条"的展示裁剪而回退；
  *   「三联接种完成日期」在达成时固化。
  */
-import { addMonths, diffInDays, parseIsoDate } from './date';
+import { addMonths, diffInDays, isoToYearMonth, parseIsoDate } from './date';
 import { isInEffect } from './validity';
-import type { CatTripleInfo, TripleVersion, VaccinationRecord } from './types';
+import { isAgeAtMostMonths } from './age';
+import type { BirthDate, CatTripleInfo, Species, TripleVersion, VaccinationRecord } from './types';
 
 export type TripleStatus = 'not_started' | 'in_progress' | 'completed';
 
@@ -86,13 +87,21 @@ export interface VaccinationStatusInput {
   rabies: readonly VaccinationRecord[];
   triple?: CatTripleInfo;
   now: string;
+  /** 物种（可选）；与 birth 同时提供时启用「未达免疫年龄」绿色豁免。 */
+  species?: Species;
+  /** 出生日期（可选）；与 species 同时提供时启用「未达免疫年龄」绿色豁免。 */
+  birth?: BirthDate;
 }
+
+/** 猫的免疫接种最小月龄（≤ 6 个月才豁免）。 */
+const VACCINATION_MIN_AGE_MONTHS = 6;
 
 /**
  * 疫苗状态色块（§2.11.2）：只反映狂犬状态。
  * 判定优先级：
  * ① 有狂犬记录 → 按最近一条判 绿(有效)/黄(过期)；狂犬有效且猫三联也在有效期 → 文案合并。
  * ② 无狂犬记录 → 「三联接种中」或「三联完成且完成后 6 个自然月内」→ 绿 +「正在按顺序接受免疫」；否则红。
+ * 未达免疫年龄豁免：猫且完全无疫苗记录（狂犬为空，且三联不存在或 records 为空且 cumulativeDoses 为 0）且年龄 ≤ 6 个月 → 绿「未达到免疫接种年龄」。
  */
 export function computeVaccinationStatus(input: VaccinationStatusInput): VaccinationStatus {
   const latestRabies = latestVaccinationRecord(input.rabies);
@@ -117,6 +126,20 @@ export function computeVaccinationStatus(input: VaccinationStatusInput): Vaccina
     isWithinNaturalMonthsInclusive(input.triple.completionDate, input.now, 6)
   ) {
     return { color: 'green', text: '正在按顺序接受免疫' };
+  }
+  // 「完全无疫苗记录」需显式满足：狂犬为空，且三联不存在 / records 为空 且 cumulativeDoses 为 0。
+  // 不能仅凭 progress.status === 'not_started'（它只等价于三联不存在或 cumulativeDoses <= 0，未覆盖 records 非空的不一致数据）。
+  const tripleRecordsEmpty = (input.triple?.records.length ?? 0) === 0;
+  const tripleDosesZero = (input.triple?.cumulativeDoses ?? 0) === 0;
+  if (
+    input.rabies.length === 0 &&
+    tripleRecordsEmpty &&
+    tripleDosesZero &&
+    input.species === 'cat' &&
+    input.birth !== undefined &&
+    isAgeAtMostMonths(input.birth, isoToYearMonth(input.now), VACCINATION_MIN_AGE_MONTHS)
+  ) {
+    return { color: 'green', text: '未达到免疫接种年龄' };
   }
   return { color: 'red', text: '无狂犬疫苗接种信息' };
 }

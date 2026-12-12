@@ -236,11 +236,16 @@ function buildPublicPet(pet: Pet, nowMs: number): Json {
         dewormingDates,
         now: nowIso
       }),
-      dewormingStatus: computeDewormingStatus(deworming, nowIso),
+      dewormingStatus: computeDewormingStatus(deworming, nowIso, {
+        species: pet.species,
+        birth: pet.birth
+      }),
       vaccinationStatus: computeVaccinationStatus({
         rabies,
         triple: pet.vaccinations?.triple,
-        now: nowIso
+        now: nowIso,
+        species: pet.species,
+        birth: pet.birth
       })
     }
   };

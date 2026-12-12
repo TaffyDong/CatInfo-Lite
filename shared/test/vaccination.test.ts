@@ -148,3 +148,88 @@ describe('vaccination: computeVaccinationStatus 色块（只反映狂犬）', ()
     expect(computeVaccinationStatus({ rabies: [], now: NOW }).color).toBe('red');
   });
 });
+
+describe('vaccination: 猫未达免疫年龄绿色豁免', () => {
+  const cat5 = { species: 'cat' as const, birth: { year: 2024, month: 2 }, now: NOW };
+  const cat6 = { species: 'cat' as const, birth: { year: 2024, month: 1 }, now: NOW };
+
+  it('猫 + 5 月龄 + 完全无疫苗记录 → 绿「未达到免疫接种年龄」', () => {
+    const s = computeVaccinationStatus({ rabies: [], ...cat5 });
+    expect(s).toMatchObject({ color: 'green', text: '未达到免疫接种年龄' });
+  });
+
+  it('猫 + 6 月龄 + 完全无疫苗记录 → 绿「未达到免疫接种年龄」（恰好 6 个月豁免）', () => {
+    const s = computeVaccinationStatus({ rabies: [], ...cat6 });
+    expect(s).toMatchObject({ color: 'green', text: '未达到免疫接种年龄' });
+  });
+
+  it('猫 + 7 月龄 + 完全无疫苗记录 → 红「无狂犬疫苗接种信息」（超过 6 个月不豁免）', () => {
+    const s = computeVaccinationStatus({
+      rabies: [],
+      species: 'cat',
+      birth: { year: 2023, month: 12 },
+      now: NOW
+    });
+    expect(s).toMatchObject({ color: 'red', text: '无狂犬疫苗接种信息' });
+  });
+
+  it('猫 + 5 月龄 + 一条狂犬记录已过期 → 黄「狂犬疫苗已过期」（有记录不豁免）', () => {
+    const s = computeVaccinationStatus({ rabies: [vrec('2020-01-01', expiredV)], ...cat5 });
+    expect(s).toMatchObject({ color: 'yellow', text: '狂犬疫苗已过期' });
+  });
+
+  it('猫 + 5 月龄 + 三联接种中、无狂犬记录 → 绿「正在按顺序接受免疫」（文案不变）', () => {
+    const s = computeVaccinationStatus({
+      rabies: [],
+      triple: triple(3, 1, [vrec('2024-06-01', validV)]),
+      ...cat5
+    });
+    expect(s).toMatchObject({ color: 'green', text: '正在按顺序接受免疫' });
+  });
+
+  it('猫 + 5 月龄 + 三联已完成且完成后 6 个月内 → 绿「正在按顺序接受免疫」', () => {
+    const s = computeVaccinationStatus({
+      rabies: [],
+      triple: triple(2, 2, [vrec('2024-05-01', validV)], '2024-05-01'),
+      ...cat5
+    });
+    expect(s).toMatchObject({ color: 'green', text: '正在按顺序接受免疫' });
+  });
+
+  it('猫 + 5 月龄 + 三联已完成但超过 6 个月 → 红「无狂犬疫苗接种信息」（不豁免）', () => {
+    const s = computeVaccinationStatus({
+      rabies: [],
+      triple: triple(2, 2, [vrec('2023-01-01', validV)], '2023-01-01'),
+      ...cat5
+    });
+    expect(s).toMatchObject({ color: 'red', text: '无狂犬疫苗接种信息' });
+  });
+
+  it('狗 + 5 月龄 + 完全无疫苗记录 → 红「无狂犬疫苗接种信息」（狗不豁免）', () => {
+    const s = computeVaccinationStatus({
+      rabies: [],
+      species: 'dog',
+      birth: { year: 2024, month: 2 },
+      now: NOW
+    });
+    expect(s).toMatchObject({ color: 'red', text: '无狂犬疫苗接种信息' });
+  });
+
+  it('不传年龄/物种参数时行为与改动前一致 → 红', () => {
+    expect(computeVaccinationStatus({ rabies: [], now: NOW })).toMatchObject({
+      color: 'red',
+      text: '无狂犬疫苗接种信息'
+    });
+  });
+
+  it('猫 + 5 月龄 + rabies 为空 + 三联 records 非空但 cumulativeDoses 为 0 → 红（数据不一致不豁免）', () => {
+    const s = computeVaccinationStatus({
+      rabies: [],
+      triple: triple(2, 0, [vrec('2024-06-01', validV)]),
+      species: 'cat',
+      birth: { year: 2024, month: 2 },
+      now: NOW
+    });
+    expect(s).toMatchObject({ color: 'red', text: '无狂犬疫苗接种信息' });
+  });
+});

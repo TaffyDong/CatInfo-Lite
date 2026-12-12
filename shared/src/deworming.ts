@@ -4,7 +4,9 @@
  * 过期判定适用两周过渡期（见 validity.isInEffect）。
  */
 import { isInEffect } from './validity';
-import type { DewormingRecord } from './types';
+import { isAgeAtMostMonths } from './age';
+import { isoToYearMonth } from './date';
+import type { BirthDate, DewormingRecord, Species } from './types';
 
 export type DewormingColor = 'green' | 'yellow' | 'white' | 'red';
 
@@ -14,6 +16,15 @@ export interface DewormingStatus {
   internalInEffect: boolean;
   externalInEffect: boolean;
 }
+
+/** 驱虫状态色块可选的宠物上下文，用于「未达年龄」绿色豁免判定。不传则不启用豁免。 */
+export interface DewormingPetContext {
+  species: Species;
+  birth: BirthDate;
+}
+
+/** 猫的驱虫药耐受最小月龄（≤ 3 个月才豁免）。 */
+const DEWORMING_MIN_AGE_MONTHS = 3;
 
 /** 取最近一条内驱记录。 */
 export function getLatestInternalRecord(records: readonly DewormingRecord[]): DewormingRecord | undefined {
@@ -48,10 +59,12 @@ function recordInEffect(record: DewormingRecord | undefined, now: string): boole
  * - 仅外有效 → 黄「外驱在有效期」
  * - 都无效但至少有一条记录 → 白「驱虫信息过期」
  * - 完全无任何驱虫信息 → 红「无驱虫信息」
+ * 未达年龄豁免：猫且完全无驱虫记录且年龄 ≤ 3 个月 → 绿「未达到驱虫药耐受年龄」。
  */
 export function computeDewormingStatus(
   records: readonly DewormingRecord[],
-  now: string
+  now: string,
+  petContext?: DewormingPetContext
 ): DewormingStatus {
   const internal = getLatestInternalRecord(records);
   const external = getLatestExternalRecord(records);
@@ -59,6 +72,14 @@ export function computeDewormingStatus(
   const externalInEffect = recordInEffect(external, now);
 
   if (!internal && !external) {
+    if (
+      petContext !== undefined &&
+      records.length === 0 &&
+      petContext.species === 'cat' &&
+      isAgeAtMostMonths(petContext.birth, isoToYearMonth(now), DEWORMING_MIN_AGE_MONTHS)
+    ) {
+      return { color: 'green', text: '未达到驱虫药耐受年龄', internalInEffect, externalInEffect };
+    }
     return { color: 'red', text: '无驱虫信息', internalInEffect, externalInEffect };
   }
   if (internalInEffect && externalInEffect) {

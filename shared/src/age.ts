@@ -27,6 +27,14 @@ export function computeAge(birth: YearMonth, now: YearMonth): AgeResult {
 }
 
 /**
+ * 是否「年龄不超过指定整月数」（闭区间，≤ months）。
+ * 复用 computeAge 的整月差语义：出生晚于当前时按 0 个月处理（此时 0 <= months 仍成立）。
+ */
+export function isAgeAtMostMonths(birth: YearMonth, now: YearMonth, months: number): boolean {
+  return computeAge(birth, now).totalMonths <= months;
+}
+
+/**
  * 生成展示用年龄文本；includeEstimated 为 true 且出生日期标记「推测」时追加「（推测）」。
  */
 export function formatAge(birth: BirthDate, now: YearMonth, includeEstimated = false): string {

@@ -98,6 +98,12 @@ export function monthsBetween(from: YearMonth, to: YearMonth): number {
   return (to.year - from.year) * 12 + (to.month - from.month);
 }
 
+/** 取 ISO 日期字符串对应的「年+月」（忽略日），供整月差推算复用。 */
+export function isoToYearMonth(iso: string): YearMonth {
+  const d = parseIsoDate(iso);
+  return { year: d.year, month: d.month };
+}
+
 /** 取一组 ISO 日期中最晚的一个（忽略 undefined / 空）。 */
 export function maxIsoDate(dates: (string | undefined)[]): string | undefined {
   let best: string | undefined;
