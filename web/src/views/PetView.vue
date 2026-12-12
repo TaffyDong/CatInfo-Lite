@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, nextTick } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getLatestInternalRecord, getLatestExternalRecord, computeTripleProgress, computeGestation, isInEffect } from '@catinfo/shared';
 import type { DewormingRecord, VaccinationRecord, CatTripleInfo, ReproductiveInfo } from '@catinfo/shared';
@@ -19,6 +19,124 @@ const activeVaccineTab = ref<'triple' | 'rabies'>('rabies');
 const wechatQr = ref<Record<string, string>>({});
 const nowIso = new Date().toISOString().slice(0, 10);
 
+// ──「照片占屏」时的底部半透明信息浮条 + 下拉查看完整照片 ──
+const nameRow = ref<HTMLElement | null>(null);
+const photoWrap = ref<HTMLElement | null>(null);
+const floatVisible = ref(false);
+const baseOpacity = ref(0.55);
+const pullOffset = ref(0);
+const showFullImage = ref(false);
+const PULL_HINT_THRESHOLD = 80; // 下拉到此距离（px）：顶部出现「下拉查看完整照片」提示
+const PULL_THRESHOLD = 150; // 下拉到此距离（px）才真正弹出「完整照片」（调高，降低误触）
+
+// 浮条最终不透明度：基础值（随滚动上升）× 下拉渐隐系数
+const floatOpacity = computed(() => {
+  const fade = 1 - Math.min(pullOffset.value / PULL_THRESHOLD, 1);
+  return Math.max(0, baseOpacity.value * fade);
+});
+const showFloatBar = computed(
+  () => floatVisible.value && !showFullImage.value && !notFound.value && !loadError.value
+);
+// 顶部下拉提示条：超过提示阈值后出现，随继续下拉渐显
+const hintOpacity = computed(() =>
+  Math.min(1, Math.max(0, (pullOffset.value - PULL_HINT_THRESHOLD) / 30))
+);
+const showPullHint = computed(
+  () => pullOffset.value >= PULL_HINT_THRESHOLD && !showFullImage.value && !notFound.value && !loadError.value
+);
+
+// 依据滚动位置更新浮条：信息行进入视口后隐藏（交回正常列表），否则按滚动进度调不透明度
+function updateFloatState() {
+  if (!pet.value) {
+    floatVisible.value = false;
+    return;
+  }
+  const vh = window.innerHeight || document.documentElement.clientHeight;
+  const y = window.scrollY || 0;
+  const nr = nameRow.value;
+  if (nr) {
+    const top = nr.getBoundingClientRect().top;
+    floatVisible.value = top > vh * 0.9;
+  } else {
+    floatVisible.value = false;
+  }
+  const p = photoWrap.value;
+  const photoH = p ? p.offsetHeight : vh;
+  const frac = Math.min(1, Math.max(0, y / Math.max(1, photoH * 0.85)));
+  baseOpacity.value = 0.55 + frac * 0.45;
+}
+
+// 下拉手势（顶部 overscroll / 桌面上滚）→ 浮条渐隐；先出现顶部提示，达到阈值才弹出完整照片
+let touchStartY = 0;
+let touchPulling = false;
+
+function onTouchStart(e: TouchEvent) {
+  touchPulling = (window.scrollY || 0) <= 0 && e.touches.length === 1;
+  if (touchPulling) touchStartY = e.touches[0].clientY;
+}
+function onTouchMove(e: TouchEvent) {
+  if (!touchPulling) return;
+  const y = window.scrollY || 0;
+  const dy = e.touches[0].clientY - touchStartY;
+  if (y <= 0 && dy > 0) {
+    pullOffset.value = dy;
+    if (dy >= PULL_THRESHOLD) {
+      openFullImage();
+      touchPulling = false;
+      pullOffset.value = 0;
+    }
+  } else {
+    pullOffset.value = 0;
+    if (dy < -6) touchPulling = false;
+  }
+}
+function onTouchEnd() {
+  touchPulling = false;
+  pullOffset.value = 0;
+}
+
+let wheelAccum = 0;
+function onWheel(e: WheelEvent) {
+  const y = window.scrollY || 0;
+  if (y <= 0 && e.deltaY < 0) {
+    wheelAccum += -e.deltaY;
+    pullOffset.value = wheelAccum;
+    if (wheelAccum >= PULL_THRESHOLD) {
+      openFullImage();
+      wheelAccum = 0;
+      pullOffset.value = 0;
+    }
+  } else if (wheelAccum !== 0) {
+    wheelAccum = 0;
+    pullOffset.value = 0;
+  }
+}
+
+let fullImageOpenedAt = 0;
+function openFullImage() {
+  showFullImage.value = true;
+  fullImageOpenedAt = Date.now();
+}
+function closeFullImage() {
+  // 防止手势抬起瞬间的合成点击立刻把刚弹出的图片关掉
+  if (Date.now() - fullImageOpenedAt < 350) return;
+  showFullImage.value = false;
+}
+
+onBeforeUnmount(() => {
+  window.removeEventListener('scroll', updateFloatState);
+  window.removeEventListener('resize', updateFloatState);
+  window.removeEventListener('touchstart', onTouchStart);
+  window.removeEventListener('touchmove', onTouchMove);
+  window.removeEventListener('touchend', onTouchEnd);
+  window.removeEventListener('wheel', onWheel);
+  document.body.style.overflow = '';
+});
+
+watch(showFullImage, (v) => {
+  document.body.style.overflow = v ? 'hidden' : '';
+});
+
 function padId(raw: string): string {
   return /^\d{1,3}$/.test(raw) ? raw.padStart(3, '0') : raw;
 }
@@ -37,6 +155,13 @@ onMounted(async () => {
     if (status === 404) notFound.value = true;
     else loadError.value = (e as Error).message || '加载失败';
   }
+  updateFloatState();
+  window.addEventListener('scroll', updateFloatState, { passive: true });
+  window.addEventListener('resize', updateFloatState);
+  window.addEventListener('touchstart', onTouchStart, { passive: true });
+  window.addEventListener('touchmove', onTouchMove, { passive: true });
+  window.addEventListener('touchend', onTouchEnd, { passive: true });
+  window.addEventListener('wheel', onWheel, { passive: true });
 });
 
 async function buildWechatQr() {
@@ -123,12 +248,12 @@ function copyQQ(v: string) {
 
     <div v-else-if="pet">
       <!-- 1. 照片 -->
-      <div class="photo-wrap">
+      <div ref="photoWrap" class="photo-wrap">
         <img :src="api.photoUrl(pet.id)" alt="宠物照片" class="photo" />
       </div>
 
       <!-- 2. 姓名 + 年龄 -->
-      <div class="name-row">
+      <div ref="nameRow" class="name-row">
         <h1 class="name" :class="nameColor">{{ pet.name }}</h1>
         <span v-if="pet.sex" class="sex" :class="pet.sex">{{ pet.sex === 'male' ? '♂' : '♀' }}</span>
         <span class="age">
@@ -310,6 +435,26 @@ function copyQQ(v: string) {
           </div>
         </div>
       </div>
+
+      <!-- 下拉提示条：下拉超过提示阈值时在顶部提示 -->
+      <div v-if="showPullHint" class="pull-hint" :style="{ opacity: hintOpacity }">
+        <span>↓ 下拉查看完整照片</span>
+      </div>
+
+      <!-- 半透明信息浮条：照片占满首屏时浮在底部 -->
+      <div v-if="showFloatBar" class="float-name" :style="{ opacity: floatOpacity }">
+        <h1 class="name" :class="nameColor">{{ pet.name }}</h1>
+        <span v-if="pet.sex" class="sex" :class="pet.sex">{{ pet.sex === 'male' ? '♂' : '♀' }}</span>
+        <span class="age">
+          {{ ageText(pet.birth) }}
+          <span v-if="pet.birth?.estimated" class="muted">（推测）</span>
+        </span>
+      </div>
+
+      <!-- 全屏查看完整照片（原图裁切，弹出显示整张） -->
+      <div v-if="showFullImage" class="img-lightbox" @click="closeFullImage">
+        <img :src="api.photoUrl(pet.id)" alt="完整照片" class="lightbox-img" />
+      </div>
     </div>
   </div>
 </template>
@@ -431,5 +576,81 @@ function copyQQ(v: string) {
   align-items: center;
   padding: 6px 0;
   border-bottom: 1px solid #f4f4f4;
+}
+
+/* 半透明信息浮条 */
+.float-name {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0));
+  pointer-events: none;
+  will-change: opacity;
+}
+.float-name .name {
+  font-size: 26px;
+  margin: 0;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+}
+.float-name .name.default { color: #fff; }
+.float-name .name.red { color: #ff8f8f; }
+.float-name .name.gold { color: #ffcf6b; }
+.float-name .name.green { color: #7fe0c2; }
+.float-name .sex { font-size: 18px; font-weight: 600; }
+.float-name .sex.male { color: #7db8ff; }
+.float-name .sex.female { color: #ff9fca; }
+.float-name .age { color: rgba(255, 255, 255, 0.9); font-size: 15px; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
+.float-name .age .muted { color: rgba(255, 255, 255, 0.7); }
+
+/* 顶部下拉提示条 */
+.pull-hint {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  display: flex;
+  justify-content: center;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px;
+  pointer-events: none;
+}
+.pull-hint span {
+  background: rgba(0, 0, 0, 0.66);
+  color: #fff;
+  font-size: 13px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+
+/* 全屏查看完整照片 */
+.img-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(0, 0, 0, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  cursor: zoom-out;
+}
+.lightbox-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 6px;
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.6);
+}
+
+/* 阻止原生下拉刷新抢占自定义下拉手势 */
+:global(html), :global(body) {
+  overscroll-behavior-y: contain;
 }
 </style>
