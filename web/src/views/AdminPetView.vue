@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { validateDewormingValidity, validateVaccinationValidity, computeGestation } from '@catinfo/shared';
 import type { DewormingRecord, VaccinationRecord } from '@catinfo/shared';
 import { api } from '../lib/api';
-import { cropToThreeFour } from '../lib/util';
+import PhotoCropper from '../components/PhotoCropper.vue';
 import { showToast } from '../lib/toast';
 import jsQR from 'jsqr';
 
@@ -15,6 +15,8 @@ const id = String(route.params.id);
 const pet = ref<any>(null);
 const err = ref('');
 const busy = ref(false);
+const cropFile = ref<File | null>(null);
+const showCropper = ref(false);
 
 function adminBase(): string {
   return '/' + (window.location.pathname.split('/').filter(Boolean)[0] || 'admin');
@@ -199,24 +201,39 @@ function initForms() {
 }
 
 // ---- 照片 ----
-async function onPhoto(e: Event) {
+function onPhoto(e: Event) {
   const input = e.target as HTMLInputElement;
   const file = input.files?.[0];
+  input.value = '';
   if (!file) return;
   err.value = '';
+  if (!/^image\/(jpeg|png)$/.test(file.type)) {
+    showToast('请选择 jpg 或 png 图片', 'error');
+    return;
+  }
+  cropFile.value = file;
+  showCropper.value = true;
+}
+
+async function onCropConfirm(payload: { base64: string; contentType: 'image/jpeg'; dataUrl: string }) {
+  showCropper.value = false;
   busy.value = true;
   try {
-    const { base64, contentType, dataUrl } = await cropToThreeFour(file);
-    photoPreview.value = dataUrl;
-    await api.uploadPhoto(id, base64, contentType);
+    photoPreview.value = payload.dataUrl;
+    await api.uploadPhoto(id, payload.base64, payload.contentType);
     await reload();
     showToast('照片已保存，档案已建档完成', 'success');
   } catch (e) {
     showToast((e as Error).message || '上传失败', 'error');
   } finally {
     busy.value = false;
-    input.value = '';
+    cropFile.value = null;
   }
+}
+
+function onCropCancel() {
+  showCropper.value = false;
+  cropFile.value = null;
 }
 
 // ---- 保存各分块 ----
@@ -624,10 +641,18 @@ async function saveContact() {
       </div>
       <p v-else class="muted">尚未上传照片（档案为草稿，访客不可见）</p>
       <label class="upload mt">
-        选择照片（将自动裁切为 3:4 并压缩）
+        选择照片（可缩放、拖动，自行裁剪为 3:4）
         <input type="file" accept="image/jpeg,image/png" @change="onPhoto" />
       </label>
     </div>
+
+    <!-- 照片裁剪弹窗 -->
+    <PhotoCropper
+      v-if="showCropper && cropFile"
+      :file="cropFile"
+      @confirm="onCropConfirm"
+      @cancel="onCropCancel"
+    />
 
     <!-- 出生日期 -->
     <div class="card">
